@@ -49,6 +49,14 @@ def clean_html(text: str) -> str:
     no_tags = re.sub(r"<[^>]+>", " ", text or "")
     return re.sub(r"\s+", " ", no_tags).strip()
 
+def clean_telegram_text(text: str) -> str:
+    # Xóa các ký tự markdown thường gặp để copy script sạch 100%
+    text = re.sub(r"\*{2,}", "", text)
+    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
+    # Gộp nhiều dòng trống liên tiếp thành tối đa 2 dòng trống
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
 
 def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -103,16 +111,24 @@ def generate_scripts_with_gemini(articles: list[dict]) -> str:
     articles_payload = json.dumps(articles, ensure_ascii=False, indent=2)
 
     prompt = f"""
-You are a scriptwriter for a US/EU YouTube channel covering AI tech news (short-form / ~45-60s voiceover per story).
+You are a scriptwriter for a US/EU YouTube channel covering AI tech news (short-form / ~40-50s voiceover per story).
 From the list of articles below, pick the TOP 3 most impactful, practical, or interesting AI stories for US/EU viewers.
 
-For EACH of the 3 stories, output:
-1. Catchy YouTube title (English, punchy, non-clickbait / not spammy)
-2. Voiceover script (~110-140 words, conversational native US English, clear hook in the first 3 seconds, no emojis inside the spoken script)
-3. Visual/B-roll idea (1 short line: e.g., screenshot of announcement, UI demo, benchmark chart)
-4. Source URL
+STRICT FORMATTING RULES:
+- Do NOT include any intro or outro conversational text (no "Here are the top 3...").
+- Do NOT use any Markdown symbols such as **, *, ###, ---, or backticks. Use plain text only.
+- Follow this EXACT template for each story:
 
-Keep formatting clean for Telegram (plain text / simple bolding, avoid complex Markdown tables).
+STORY 1
+TITLE: <Catchy, non-clickbait English YouTube title>
+
+SCRIPT:
+<Voiceover script in conversational native US English, ~95-115 words, strong hook in the first sentence, clean paragraph ready to copy-paste into TTS with zero symbols or emojis>
+
+VISUAL: <1 short line suggesting B-roll or screenshot>
+SOURCE: <Source URL>
+
+(Leave a blank line between stories, then output STORY 2 and STORY 3 in the exact same structure.)
 
 Articles:
 {articles_payload}
@@ -142,8 +158,7 @@ Articles:
     text = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
     if not text:
         raise RuntimeError("Gemini returned empty text.")
-    return text
-
+    return clean_telegram_text(raw_text)
 
 def split_message(text: str, limit: int = 3900) -> list[str]:
     if len(text) <= limit:
