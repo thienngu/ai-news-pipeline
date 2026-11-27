@@ -15,7 +15,8 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
 TTS_VOICE = os.environ.get("TTS_VOICE", "en-US-GuyNeural").strip()
-# Gợi ý giọng khác nếu muốn đổi: "en-US-JennyNeural", "en-US-AriaNeural", "en-GB-RyanNeural"
+TTS_RATE = os.environ.get("TTS_RATE", "+5%").strip()
+TTS_PITCH = os.environ.get("TTS_PITCH", "+0Hz").strip()
 
 RSS_FEEDS = [
     ("TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/"),
@@ -119,24 +120,32 @@ def generate_scripts_with_gemini(articles: list[dict]) -> str:
     articles_payload = json.dumps(articles, ensure_ascii=False, indent=2)
 
     prompt = f"""
-You are a scriptwriter for a US/EU YouTube channel covering AI tech news (short-form / ~40-50s voiceover per story).
-From the list of articles below, pick the TOP 3 most impactful, practical, or interesting AI stories for US/EU viewers.
+You are a top-performing US/EU tech YouTuber and short-form video creator (think MKBHD meets Fireship—sharp, conversational, insightful, zero fluff).
+From the list of articles below, pick the TOP 3 most impactful or intriguing AI stories for a US/EU audience.
+
+STYLE & CULTURAL RULES FOR VOICEOVER:
+- Write for the EAR, not the eye: use short, punchy sentences, natural contractions (it's, don't, here's, you're), and active voice.
+- HOOK (First sentence): Start immediately with a surprising number, high-stakes conflict, or direct impact on the viewer. NEVER start with "If you've ever...", "In today's fast-paced world...", or "Listen up!".
+- BODY: Explain why this actually matters (money, privacy, jobs, regulation, or real-world tech shift) using concrete details instead of vague hype.
+- ENDING (Last sentence): End with a sharp takeaway or a debate-sparking question for comments. NEVER use AI clichés like "It's a stark reminder...", "Only time will tell...", or "This isn't just about X, it's about Y."
+- Length: 85-105 words per script (~35-45 seconds spoken). Zero emojis, zero symbols, zero parentheses inside the SCRIPT section.
+- Punctuation for natural TTS pacing: Use short sentences, em-dashes (—) for dramatic pauses, and question marks for rhetorical hooks so a neural voice reads with natural emphasis.
 
 STRICT FORMATTING RULES:
-- Do NOT include any intro or outro conversational text (no "Here are the top 3...").
-- Do NOT use any Markdown symbols such as **, *, ###, ---, or backticks. Use plain text only.
+- Do NOT include any intro or outro conversational text.
+- Do NOT use any Markdown symbols such as **, *, ###, ---, or backticks. Plain text only.
 - Follow this EXACT template for each story:
 
 STORY 1
-TITLE: <Catchy, non-clickbait English YouTube title>
+TITLE: <Punchy, curiosity-driven English title under 60 characters, non-clickbait>
 
 SCRIPT:
-<Voiceover script in conversational native US English, ~95-115 words, strong hook in the first sentence, clean paragraph ready to copy-paste into TTS with zero symbols or emojis>
+<Clean spoken script ready directly for TTS>
 
 VISUAL: <1 short line suggesting B-roll or screenshot>
 SOURCE: <Source URL>
 
-(Leave a blank line between stories, then output STORY 2 and STORY 3 in the exact same structure.)
+(Leave one blank line between stories, then output STORY 2 and STORY 3 in the exact same structure.)
 
 Articles:
 {articles_payload}
@@ -236,11 +245,57 @@ def extract_scripts_by_story(formatted_text: str) -> list[tuple[str, str]]:
 
     return results
 
+def prepare_text_for_tts(text: str) -> str:
+    # 1. Chuẩn hóa tên thương hiệu/thuật ngữ để TTS phát âm tự nhiên, không đọc "dot"
+    replacements = {
+        r"\bCharacter\.AI\b": "Character A I",
+        r"\bOpenAI\b": "Open A I",
+        r"\bxAI\b": "X A I",
+        r"\bGenAI\b": "Gen A I",
+        r"\bUI/UX\b": "U I and U X",
+        r"\bUS/EU\b": "U S and E U",
+        r"\bCEO\b": "C E O",
+        r"\bGPU\b": "G P U",
+        r"\bGPUs\b": "G P Us",
+        r"\bAPI\b": "A P I",
+        r"\bAPIs\b": "A P Is",
+        r"\bLLM\b": "L L M",
+        r"\bLLMs\b": "L L Ms",
+        r"\bAGs\b": "attorneys general",
+        r"\bAG\b": "attorney general",
+    }
+    for pattern, repl in replacements.items():
+        text = re.sub(pattern, repl, text)
 
-async def _synth_mp3_async(text: str, output_path: str, voice: str) -> None:
-    communicate = edge_tts.Communicate(text=text, voice=voice)
+    # 2. Chuyển ký hiệu tiền tệ & phần trăm sang chữ nói tự nhiên
+    text = re.sub(r"\$(\d+(?:\.\d+)?)\s?[Bb]\b", r"\1 billion dollars", text)
+    text = re.sub(r"\$(\d+(?:\.\d+)?)\s?[Mm]\b", r"\1 million dollars", text)
+    text = re.sub(r"(\d+(?:\.\d+)?)%", r"\1 percent", text)
+
+    # 3. Chuẩn hóa dấu ngắt nhịp để giọng đọc lên xuống có hồn hơn
+    text = text.replace(" - ", " — ")
+    text = text.replace("...", " — ")
+
+    # Đảm bảo sau dấu chấm/hỏi/than luôn có khoảng trắng chuẩn để TTS nghỉ nhịp
+    text = re.sub(r"([.!?])([A-Za-z])", r"\1 \2", text)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    return text
+
+async def _synth_mp3_async(
+    text: str,
+    output_path: str,
+    voice: str = TTS_VOICE,
+    rate: str = TTS_RATE,
+    pitch: str = TTS_PITCH,
+) -> None:
+    natural_text = prepare_text_for_tts(text)
+    communicate = edge_tts.Communicate(
+        text=natural_text,
+        voice=voice,
+        rate=rate,
+        pitch=pitch,
+    )
     await communicate.save(output_path)
-
 
 def generate_mp3(text: str, output_path: str, voice: str = TTS_VOICE) -> None:
     asyncio.run(_synth_mp3_async(text, output_path, voice))
