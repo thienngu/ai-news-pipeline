@@ -7,9 +7,15 @@ from email.utils import parsedate_to_datetime
 import feedparser
 import requests
 
+import asyncio
+import edge_tts
+
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+
+TTS_VOICE = os.environ.get("TTS_VOICE", "en-US-GuyNeural").strip()
+# Gợi ý giọng khác nếu muốn đổi: "en-US-JennyNeural", "en-US-AriaNeural", "en-GB-RyanNeural"
 
 RSS_FEEDS = [
     ("TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/"),
@@ -199,6 +205,63 @@ def send_telegram_message(text: str) -> None:
         resp.raise_for_status()
         time.sleep(0.5)
 
+def extract_scripts_by_story(formatted_text: str) -> list[tuple[str, str]]:
+    """
+    Trả về danh sách các tuple: (title, script_text) cho từng STORY.
+    """
+    results = []
+    # Tách theo các khối bắt đầu bằng STORY <số>
+    blocks = re.split(r"(?=^STORY\s+\d+\b)", formatted_text.strip(), flags=re.MULTILINE)
+
+    for idx, block in enumerate(blocks, start=1):
+        block = block.strip()
+        if not re.match(r"^STORY\s+\d+\b", block):
+            continue
+
+        title_match = re.search(r"^TITLE:\s*(.+)$", block, flags=re.MULTILINE)
+        title = title_match.group(1).strip() if title_match else f"Story {idx}"
+
+        script_match = re.search(
+            r"^SCRIPT:\s*\n(.*?)(?=^\s*(?:VISUAL|SOURCE|STORY\s+\d+)\b|\Z)",
+            block,
+            flags=re.MULTILINE | re.DOTALL,
+        )
+        if script_match:
+            script_body = script_match.group(1).strip()
+            # Gom xuống dòng thành 1 đoạn mượt để TTS đọc liền mạch
+            script_body = re.sub(r"\n+", " ", script_body)
+            script_body = re.sub(r"\s{2,}", " ", script_body).strip()
+            if script_body:
+                results.append((title, script_body))
+
+    return results
+
+
+async def _synth_mp3_async(text: str, output_path: str, voice: str) -> None:
+    communicate = edge_tts.Communicate(text=text, voice=voice)
+    await communicate.save(output_path)
+
+
+def generate_mp3(text: str, output_path: str, voice: str = TTS_VOICE) -> None:
+    asyncio.run(_synth_mp3_async(text, output_path, voice))
+
+
+def send_telegram_audio(mp3_path: str, title: str, story_num: int) -> None:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        raise ValueError("Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID environment variable.")
+
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendAudio"
+    with open(mp3_path, "rb") as f:
+        files = {"audio": (os.path.basename(mp3_path), f, "audio/mpeg")}
+        data = {
+            "chat_id": TELEGRAM_CHAT_ID,
+            "title": title[:64],
+            "performer": "AI News TTS",
+            "caption": f"Story {story_num} Voiceover ({TTS_VOICE})",
+        }
+        resp = requests.post(url, data=data, files=files, timeout=60)
+        resp.raise_for_status()
+
 
 def main() -> None:
     articles = fetch_articles(hours=24, max_items=12)
@@ -209,8 +272,21 @@ def main() -> None:
     header = f"AI Tech News & Scripts ({datetime.date.today().isoformat()})\n" + "=" * 32 + "\n\n"
     scripts = generate_scripts_with_gemini(articles)
     send_telegram_message(header + scripts)
-    print("Successfully generated scripts and sent to Telegram.")
-    print("HAS ASTERISK:", "*" in scripts)
+
+    parsed_stories = extract_scripts_by_story(scripts)
+    for idx, (title, spoken_script) in enumerate(parsed_stories, start=1):
+        mp3_file = f"/tmp/story_{idx}.mp3"
+        try:
+            generate_mp3(spoken_script, mp3_file, voice=TTS_VOICE)
+            send_telegram_audio(mp3_file, title=title, story_num=idx)
+            time.sleep(0.5)
+        except Exception as exc:
+            print(f"[WARN] Failed TTS/send for Story {idx}: {exc}")
+        finally:
+            if os.path.exists(mp3_file):
+                os.remove(mp3_file)
+
+    print("Successfully generated scripts, TTS audio, and sent to Telegram.")
 
 
 if __name__ == "__main__":
