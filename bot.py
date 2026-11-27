@@ -50,10 +50,12 @@ def clean_html(text: str) -> str:
     return re.sub(r"\s+", " ", no_tags).strip()
 
 def clean_telegram_text(text: str) -> str:
-    # Xóa các ký tự markdown thường gặp để copy script sạch 100%
-    text = re.sub(r"\*{2,}", "", text)
-    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.MULTILINE)
+    # Xóa các dòng phân cách ---, ***, ___
     text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
+    # Xóa heading kiểu ### ở đầu dòng
+    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.MULTILINE)
+    # Xóa toàn bộ dấu * (cả ** lẫn * đơn) và backtick `
+    text = re.sub(r"[*`]+", "", text)
     # Gộp nhiều dòng trống liên tiếp thành tối đa 2 dòng trống
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
@@ -158,7 +160,7 @@ Articles:
     text = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
     if not text:
         raise RuntimeError("Gemini returned empty text.")
-    return clean_telegram_text(raw_text)
+    return clean_telegram_text(text)
 
 def split_message(text: str, limit: int = 3900) -> list[str]:
     if len(text) <= limit:
