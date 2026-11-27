@@ -210,6 +210,7 @@ def main() -> None:
     scripts = generate_scripts_with_gemini(articles)
     send_telegram_message(header + scripts)
     print("Successfully generated scripts and sent to Telegram.")
+    print("HAS ASTERISK:", "*" in scripts)
 
 
 if __name__ == "__main__":
