@@ -490,18 +490,53 @@ def _wrap_text_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, max
     return lines
 
 
+def _trim_complete_phrase(phrase: str, max_words: int = 8) -> str:
+    """Lấy trọn một vế/mệnh đề gọn ý theo dấu ngắt hoặc số từ an toàn, tránh cắt ngang ý."""
+    cleaned = re.sub(r"\s+", " ", phrase).strip(" ,;—-")
+    if not cleaned:
+        return ""
+
+    # Ưu tiên lấy trọn mệnh đề ngắn trước dấu em-dash hoặc dấu phẩy nếu đã đủ ý (>= 4 từ)
+    parts = re.split(r"\s*(?:—|,|;)\s*", cleaned)
+    for p in parts:
+        p_words = p.strip().split()
+        if 4 <= len(p_words) <= max_words:
+            return " ".join(p_words)
+
+    words = cleaned.split()
+    if len(words) <= max_words:
+        return " ".join(words)
+
+    # Nếu câu dài hơn max_words, dừng ở từ nối/giới từ gần nhất trong khoảng 5..max_words để không cắt cụt cụm danh từ
+    stop_tail = {"to", "for", "with", "and", "or", "of", "in", "on", "at", "by", "your", "their", "the", "a", "an"}
+    cut_idx = max_words
+    for i in range(max_words, 4, -1):
+        if words[i - 1].lower().strip(".,!?") not in stop_tail:
+            cut_idx = i
+            break
+
+    trimmed = " ".join(words[:cut_idx]).rstrip(".,!?")
+    return f"{trimmed}..."
+
+
 def extract_callout_points(script_text: str, story_title: str, max_cards: int = 3) -> list[tuple[str, str]]:
-    """Trích 2-3 điểm nhấn / con số ngắn gọn từ script để làm card xen kẽ giữa các ảnh."""
+    """Trích 2-3 điểm nhấn / con số trọn vẹn ý từ script để làm card xen kẽ giữa các ảnh."""
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", script_text.strip()) if s.strip()]
     points: list[tuple[str, str]] = []
 
-    # Ưu tiên câu có số liệu, tiền tệ, phần trăm hoặc từ khóa nổi bật
     scored: list[tuple[int, str]] = []
     for s in sentences:
         score = 0
-        if re.search(r"(\$\d+|\d+%|\b\d+(?:,\d+)*(?:\.\d+)?\s*(?:million|billion|thousand|hours|minutes|days|tokens|models|apps|widgets)?\b)", s, flags=re.IGNORECASE):
+        if re.search(
+            r"(\$\d+|\d+%|\b\d+(?:,\d+)*(?:\.\d+)?\s*(?:million|billion|thousand|hours|minutes|days|tokens|models|apps|widgets)?\b)",
+            s,
+            flags=re.IGNORECASE,
+        ):
             score += 3
-        if re.search(r"\b(?:AI|API|GPU|LLM|Android|iOS|Google|OpenAI|Apple|Meta|Microsoft|free|instant|zero)\b", s):
+        if re.search(
+            r"\b(?:AI|API|GPU|LLM|Android|iOS|Google|OpenAI|Apple|Meta|Microsoft|free|instant|zero)\b",
+            s,
+        ):
             score += 1
         if 4 <= len(s.split()) <= 18:
             score += 1
@@ -515,7 +550,6 @@ def extract_callout_points(script_text: str, story_title: str, max_cards: int = 
         if sc == 0 and idx > 0:
             continue
 
-        # Tìm cụm số/key stat nếu có để làm tag nổi bật trên card
         stat_m = re.search(
             r"(\$\d+(?:\.\d+)?\s*(?:billion|million|B|M)?|\d+(?:\.\d+)?%|\b\d+(?:,\d+)*\s*(?:hours|minutes|tokens|models|widgets|apps)\b)",
             sent,
@@ -523,24 +557,22 @@ def extract_callout_points(script_text: str, story_title: str, max_cards: int = 
         )
         tag = stat_m.group(1).upper()[:18] if stat_m else f"KEY POINT 0{len(points) + 1}"
 
-        # Rút gọn câu thành ý chính ngắn (~6-9 từ) để đọc lướt nhanh trong 4-5s
-        words = [w for w in sent.split() if w != "—"]
-        short_body = " ".join(words[:9])
-        if len(words) > 9:
-            short_body += "..."
+        short_body = _trim_complete_phrase(sent, max_words=8)
+        if not short_body:
+            continue
 
         pair = (tag, short_body)
         if pair not in points:
             points.append(pair)
 
     if not points:
-        points.append(("KEY INSIGHT", story_title[:56]))
+        points.append(("KEY INSIGHT", _trim_complete_phrase(story_title, max_words=7) or story_title[:50]))
 
     return points[:max_cards]
 
 
 def create_callout_card_image(tag_text: str, body_text: str, out_jpg: str, variant: int = 0) -> None:
-    """Tạo ảnh card điểm nhấn 1200x1100 (độ phân giải cao để pan/crop mượt) cho các nhịp xen kẽ."""
+    """Tạo ảnh card điểm nhấn 1200x1100 cho các nhịp xen kẽ."""
     w, h = 1200, 1100
     palettes = [
         ((15, 23, 42), (30, 41, 59), (56, 189, 248), (250, 204, 21)),
@@ -550,9 +582,6 @@ def create_callout_card_image(tag_text: str, body_text: str, out_jpg: str, varia
     bg_top, box_bg, accent, highlight = palettes[variant % len(palettes)]
 
     img = Image.new("RGB", (w, h), bg_top)
-    draw = ImageDraw.Draw(img)
-
-    # Vẽ lưới nhẹ hiện đại kiểu tech editorial
     grid_color = (255, 255, 255)
     grid_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     gdraw = ImageDraw.Draw(grid_layer)
@@ -563,12 +592,10 @@ def create_callout_card_image(tag_text: str, body_text: str, out_jpg: str, varia
     img = Image.alpha_composite(img.convert("RGBA"), grid_layer).convert("RGB")
     draw = ImageDraw.Draw(img)
 
-    # Khung hộp điểm nhấn lớn ở giữa
     box_x0, box_y0, box_x1, box_y1 = 90, 190, w - 90, h - 190
     draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=28, fill=box_bg, outline=accent, width=3)
     draw.rounded_rectangle([box_x0, box_y0, box_x0 + 16, box_y1], radius=8, fill=accent)
 
-    # Pill tag nổi bật ở trên hộp
     tag_font = _load_font(34, bold=True)
     tag_clean = tag_text.strip()
     tb = draw.textbbox((0, 0), tag_clean, font=tag_font)
@@ -577,10 +604,9 @@ def create_callout_card_image(tag_text: str, body_text: str, out_jpg: str, varia
     draw.rounded_rectangle([pill_x0, pill_y0, pill_x0 + pill_w, pill_y0 + 64], radius=14, fill=accent)
     draw.text((pill_x0 + 24, pill_y0 + 12), tag_clean, font=tag_font, fill=(15, 23, 42))
 
-    # Nội dung chính của card điểm nhấn (highlight các từ có số/chữ hoa/từ khóa)
-    body_font = _load_font(62, bold=True)
+    body_font = _load_font(60, bold=True)
     lines = _wrap_text_lines(draw, body_text, body_font, max_w=(box_x1 - box_x0) - 108, max_lines=4)
-    line_h = 84
+    line_h = 82
     cur_y = pill_y0 + 125
 
     for line in lines:
@@ -738,8 +764,8 @@ def fetch_pixabay_pool(
         "concert", "stage", "singer", "music", "party", "wedding",
         "robot", "cyborg", "alien", "fantasy", "cartoon", "anime", "cosplay",
         "coral", "ocean", "underwater", "beach", "bed", "bedroom", "dress",
-        "vintage", "retro", "old", "outdated", "note",
-        "battery", "charging", "charger", "cable",
+        "vintage", "retro", "old", "outdated", "note", "note9", "note20", "iphonex",
+        "battery", "charging", "charger", "cable", "navigation", "button", "buttons", "keypad",
         "girl", "woman", "man", "model", "portrait", "selfie",
         "camera", "dslr", "lens", "microphone", "tripod",
     }
@@ -939,7 +965,6 @@ def build_short_video_hybrid(
             temp_files.append(fb_path)
             photo_pool.append(fb_path)
 
-        # Tạo tối đa 3 card điểm nhấn từ chính nội dung script
         callout_pool: list[str] = []
         points = extract_callout_points(spoken_script or story_title, story_title, max_cards=3)
         for c_idx, (tag_txt, body_txt) in enumerate(points):
@@ -948,7 +973,6 @@ def build_short_video_hybrid(
             temp_files.append(c_path)
             callout_pool.append(c_path)
 
-        # Ghép xen kẽ Ảnh -> Card điểm nhấn -> Ảnh -> Card điểm nhấn... (tối đa 7 nhịp)
         timeline: list[str] = []
         p_i = 0
         c_i = 0
@@ -970,7 +994,6 @@ def build_short_video_hybrid(
             else:
                 break
 
-        # Đảm bảo ít nhất 5-7 phân cảnh cho clip ~30-45s
         while len(timeline) < 5:
             next_item = callout_pool[len(timeline) % len(callout_pool)] if callout_pool else photo_pool[0]
             if timeline and next_item == timeline[-1] and len(photo_pool) > 1:
@@ -979,9 +1002,11 @@ def build_short_video_hybrid(
 
         seg_dur = duration / len(timeline)
 
+        # Gán mode lệch pha nếu ảnh bị lặp lại ở cuối để đổi góc crop/zoom rõ rệt
         for i, src_path in enumerate(timeline):
             seg_out = f"/tmp/seg_{i}.mp4"
-            render_image_segment(src_path, seg_dur, seg_out, mode=i, card_png=card_path)
+            mode_val = i + (2 if src_path in timeline[:i] else 0)
+            render_image_segment(src_path, seg_dur, seg_out, mode=mode_val, card_png=card_path)
             segment_mp4s.append(seg_out)
             temp_files.append(seg_out)
 
