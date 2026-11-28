@@ -1094,4 +1094,36 @@ def main() -> None:
         visual_hint = story["visual"]
         source_url = story["source_url"]
 
-        mp3_file
+        mp3_file = f"/tmp/story_{idx}.mp3"
+        srt_file = f"/tmp/story_{idx}.srt"
+        mp4_file = f"/tmp/story_{idx}.mp4"
+        try:
+            generate_mp3(spoken_script, mp3_file, voice=TTS_VOICE)
+            duration = get_audio_duration(mp3_file)
+            create_srt_from_script(spoken_script, duration, srt_file, words_per_chunk=3)
+            build_short_video_hybrid(
+                mp3_path=mp3_file,
+                srt_path=srt_file,
+                out_mp4=mp4_file,
+                article_url=source_url,
+                visual_hint=visual_hint,
+                story_title=title,
+                spoken_script=spoken_script,
+            )
+            send_telegram_video(mp4_file, title=title, story_num=idx)
+            time.sleep(0.5)
+        except Exception as exc:
+            print(f"[WARN] Failed video/send for Story {idx}: {exc}")
+        finally:
+            for fpath in (mp3_file, srt_file, mp4_file):
+                if os.path.exists(fpath):
+                    try:
+                        os.remove(fpath)
+                    except OSError:
+                        pass
+
+    print("Successfully generated scripts, videos, and sent to Telegram.")
+
+
+if __name__ == "__main__":
+    main()
