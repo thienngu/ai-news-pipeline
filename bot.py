@@ -502,20 +502,25 @@ def fetch_pixabay_media(query: str, need_video: bool = False) -> tuple[str | Non
 
     return None, "image"
 
-
-def render_image_segment(img_path: str, seg_duration: float, out_seg_mp4: str, zoom_in: bool = True) -> None:
-    """Biến 1 ảnh thành đoạn video 1080x1920 có nền mờ (blurred backdrop) + zoom nhẹ."""
+def render_image_segment(img_path: str, seg_duration: float, out_seg_mp4: str, mode: int = 0) -> None:
+    """Biến 1 ảnh thành đoạn video 1080x1920 giữ đúng tỉ lệ gốc, không bóp méo hình."""
     fps = 25
     total_frames = max(int(math.ceil(seg_duration * fps)), 25)
-    zoom_expr = f"1+0.08*(on/{total_frames})" if zoom_in else f"1.08-0.08*(on/{total_frames})"
 
+    # Dùng zoom nhẹ trong zoompan trên canvas giữ tỉ lệ để không kéo giãn ảnh
+    if mode % 2 == 0:
+        z_expr = f"1+0.07*(on/{total_frames})"
+    else:
+        z_expr = f"1.07-0.07*(on/{total_frames})"
+
+    # Đặt ảnh vào khung 1080x1350 (vùng nội dung đẹp phía trên phụ đề), nền tối/mờ 1080x1920
     filter_complex = (
         f"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-        f"boxblur=24:6,eq=brightness=-0.22[bg];"
-        f"[0:v]scale=1040:1200:force_original_aspect_ratio=decrease,"
-        f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={total_frames}:s=1040x1040:fps={fps},"
-        f"eq=brightness=-0.05[fg];"
-        f"[bg][fg]overlay=(W-w)/2:(H-h)/2-60:shortest=1,format=yuv420p[v]"
+        f"boxblur=26:6,eq=brightness=-0.28[bg];"
+        f"[0:v]scale=1020:1150:force_original_aspect_ratio=decrease,setsar=1,"
+        f"zoompan=z='{z_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={total_frames}:s=1020x1150:fps={fps},"
+        f"eq=brightness=-0.04[fg];"
+        f"[bg][fg]overlay=(W-w)/2:260:shortest=1,format=yuv420p[v]"
     )
     cmd = [
         "ffmpeg",
@@ -541,11 +546,12 @@ def render_image_segment(img_path: str, seg_duration: float, out_seg_mp4: str, z
     ]
     subprocess.run(cmd, check=True)
 
+
 def render_video_segment(clip_path: str, seg_duration: float, out_seg_mp4: str) -> None:
-    """Chuẩn hóa clip video về khung dọc 1080x1920 đúng độ dài phân cảnh."""
+    """Chuẩn hóa clip video về 1080x1920 giữ đúng tỉ lệ bằng scale + crop."""
     vf = (
         "scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,eq=brightness=-0.15,fps=25,format=yuv420p"
+        "crop=1080:1920,setsar=1,eq=brightness=-0.12,fps=25,format=yuv420p"
     )
     cmd = [
         "ffmpeg",
@@ -570,15 +576,6 @@ def render_video_segment(clip_path: str, seg_duration: float, out_seg_mp4: str) 
     subprocess.run(cmd, check=True)
 
 
-def create_styled_bg_image(out_jpg: str, accent_variant: int = 0) -> None:
-    """Tạo ảnh nền tối 1080x1920 dự phòng khi thiếu ảnh/key."""
-    base_colors = [(14, 19, 32), (20, 17, 34), (12, 24, 30)]
-    bg = base_colors[accent_variant % len(base_colors)]
-    img = Image.new("RGB", (1080, 1920), color=bg)
-    img = img.filter(ImageFilter.GaussianBlur(radius=2))
-    img.save(out_jpg, "JPEG", quality=90)
-
-
 def build_short_video_hybrid(
     mp3_path: str,
     srt_path: str,
@@ -586,9 +583,9 @@ def build_short_video_hybrid(
     article_url: str = "",
     visual_hint: str = "artificial intelligence technology",
 ) -> None:
-    """Phương án B: Ưu tiên ảnh bài báo gốc -> bù bằng Pixabay API -> ghép 4 phân cảnh + SRT + MP3."""
+    """Chia 6 phân cảnh (~5-6s/cảnh) để tăng nhịp đổi hình, tránh lặp liên tiếp và không bóp méo ảnh."""
     duration = get_audio_duration(mp3_path)
-    num_segments = 4
+    num_segments = 6
     seg_dur = duration / num_segments
 
     temp_files: list[str] = []
@@ -598,41 +595,42 @@ def build_short_video_hybrid(
         article_imgs = fetch_article_images(article_url, max_images=2)
         temp_files.extend(article_imgs)
 
+        pb_vid, pb_vid_kind = fetch_pixabay_media(visual_hint, need_video=True)
+        if pb_vid:
+            temp_files.append(pb_vid)
+
+        pb_img, pb_img_kind = fetch_pixabay_media("artificial intelligence smartphone", need_video=False)
+        if pb_img:
+            temp_files.append(pb_img)
+
+        pool: list[tuple[str, str]] = []
+        for p in article_imgs:
+            pool.append((p, "image"))
+        if pb_vid:
+            pool.append((pb_vid, pb_vid_kind))
+        if pb_img:
+            pool.append((pb_img, pb_img_kind))
+        if not pool:
+            fb = "/tmp/fb_0.jpg"
+            create_styled_bg_image(fb, 0)
+            temp_files.append(fb)
+            pool.append((fb, "image"))
+
+        # Xây chuỗi 6 cảnh sao cho 2 cảnh kề nhau không trùng cùng 1 file nếu có >= 2 nguồn
         sources: list[tuple[str, str]] = []
+        last_path = None
         for idx in range(num_segments):
-            if idx < len(article_imgs):
-                sources.append((article_imgs[idx], "image"))
-            elif idx == 2:
-                pb_path, pb_kind = fetch_pixabay_media(visual_hint, need_video=True)
-                if pb_path:
-                    temp_files.append(pb_path)
-                    sources.append((pb_path, pb_kind))
-                elif article_imgs:
-                    sources.append((article_imgs[0], "image"))
-                else:
-                    fb_path = f"/tmp/fb_{idx}.jpg"
-                    create_styled_bg_image(fb_path, accent_variant=idx)
-                    temp_files.append(fb_path)
-                    sources.append((fb_path, "image"))
-            else:
-                pb_path, pb_kind = fetch_pixabay_media(visual_hint, need_video=False)
-                if pb_path:
-                    temp_files.append(pb_path)
-                    sources.append((pb_path, pb_kind))
-                elif article_imgs:
-                    sources.append((article_imgs[-1], "image"))
-                else:
-                    fb_path = f"/tmp/fb_{idx}.jpg"
-                    create_styled_bg_image(fb_path, accent_variant=idx)
-                    temp_files.append(fb_path)
-                    sources.append((fb_path, "image"))
+            candidates = [item for item in pool if item[0] != last_path] or pool
+            chosen = candidates[idx % len(candidates)]
+            sources.append(chosen)
+            last_path = chosen[0]
 
         for i, (src_path, kind) in enumerate(sources):
             seg_out = f"/tmp/seg_{i}.mp4"
             if kind == "video":
                 render_video_segment(src_path, seg_dur, seg_out)
             else:
-                render_image_segment(src_path, seg_dur, seg_out, zoom_in=(i % 2 == 0))
+                render_image_segment(src_path, seg_dur, seg_out, mode=i)
             segment_mp4s.append(seg_out)
             temp_files.append(seg_out)
 
@@ -701,6 +699,14 @@ def build_short_video_hybrid(
                     os.remove(p)
                 except OSError:
                     pass
+
+def create_styled_bg_image(out_jpg: str, accent_variant: int = 0) -> None:
+    """Tạo ảnh nền tối 1080x1920 dự phòng khi thiếu ảnh/key."""
+    base_colors = [(14, 19, 32), (20, 17, 34), (12, 24, 30)]
+    bg = base_colors[accent_variant % len(base_colors)]
+    img = Image.new("RGB", (1080, 1920), color=bg)
+    img = img.filter(ImageFilter.GaussianBlur(radius=2))
+    img.save(out_jpg, "JPEG", quality=90)
 
 
 def send_telegram_audio(mp3_path: str, title: str, story_num: int) -> None:
