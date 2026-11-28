@@ -116,8 +116,7 @@ def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
 
     return unique_items
 
-
-def generate_scripts_with_gemini(articles: list[dict]) -> str:
+def generate_scripts_with_gemini(articles: list[dict], max_retries: int = 4) -> str:
     if not GEMINI_API_KEY:
         raise ValueError("Missing GEMINI_API_KEY environment variable.")
 
@@ -163,24 +162,50 @@ Articles:
         },
     }
 
-    resp = requests.post(
-        f"{GEMINI_ENDPOINT}?key={GEMINI_API_KEY}",
-        json=payload,
-        timeout=60,
-    )
-    resp.raise_for_status()
-    data = resp.json()
+    retryable_status = {429, 500, 502, 503, 504}
+    last_exc: Exception | None = None
 
-    candidates = data.get("candidates") or []
-    if not candidates:
-        raise RuntimeError(f"Gemini returned no candidates: {data}")
+    for attempt in range(1, max_retries + 1):
+        try:
+            resp = requests.post(
+                f"{GEMINI_ENDPOINT}?key={GEMINI_API_KEY}",
+                json=payload,
+                timeout=60,
+            )
+            if resp.status_code in retryable_status:
+                raise requests.HTTPError(
+                    f"{resp.status_code} Server Error for url: {GEMINI_ENDPOINT}",
+                    response=resp,
+                )
+            resp.raise_for_status()
 
-    parts = candidates[0].get("content", {}).get("parts", [])
-    text = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
-    if not text:
-        raise RuntimeError("Gemini returned empty text.")
-    return clean_telegram_text(text)
+            data = resp.json()
+            candidates = data.get("candidates") or []
+            if not candidates:
+                raise RuntimeError(f"Gemini returned no candidates: {data}")
 
+            parts = candidates[0].get("content", {}).get("parts", [])
+            text = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+            if not text:
+                raise RuntimeError("Gemini returned empty text.")
+            return clean_telegram_text(text)
+
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError, requests.HTTPError) as exc:
+            last_exc = exc
+            is_retryable = isinstance(exc, (requests.exceptions.Timeout, requests.exceptions.ConnectionError))
+            if isinstance(exc, requests.HTTPError) and exc.response is not None:
+                is_retryable = exc.response.status_code in retryable_status
+
+            if not is_retryable or attempt == max_retries:
+                raise
+
+            sleep_sec = 2 ** attempt  # 2s, 4s, 8s
+            print(f"[WARN] Gemini attempt {attempt}/{max_retries} failed ({exc}). Retrying in {sleep_sec}s...")
+            time.sleep(sleep_sec)
+
+    if last_exc:
+        raise last_exc
+    raise RuntimeError("Unexpected failure in generate_scripts_with_gemini.")
 
 def split_message(text: str, limit: int = 3900) -> list[str]:
     if len(text) <= limit:
