@@ -5,6 +5,7 @@ import html
 import json
 import math
 import os
+import random
 import re
 import subprocess
 import time
@@ -12,7 +13,7 @@ from urllib.parse import urljoin
 
 import edge_tts
 import feedparser
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 import requests
 
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -250,7 +251,7 @@ def format_srt_time(seconds: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def create_srt_from_script(script_text: str, duration: float, srt_path: str, words_per_chunk: int = 5) -> None:
+def create_srt_from_script(script_text: str, duration: float, srt_path: str, words_per_chunk: int = 3) -> None:
     words = script_text.strip().split()
     if not words:
         return
@@ -433,13 +434,67 @@ def fetch_article_images(article_url: str, max_images: int = 2) -> list[str]:
 
     return saved_paths
 
-import random
+
+def create_headline_card(title_text: str, out_png: str) -> None:
+    """Tạo card tiêu đề gọn gàng 1000x145 (PNG) đặt phía trên khung ảnh chính."""
+    width, height = 1000, 145
+    card = Image.new("RGBA", (width, height), (15, 23, 42, 230))
+    draw = ImageDraw.Draw(card)
+
+    # Thanh accent dọc bên trái kiểu tech editorial
+    draw.rectangle([0, 0, 12, height], fill=(56, 189, 248, 255))
+
+    font = None
+    for font_path in (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ):
+        if os.path.exists(font_path):
+            font = ImageFont.truetype(font_path, 38)
+            break
+    if font is None:
+        font = ImageFont.load_default()
+
+    clean_title = re.sub(r"\s+", " ", title_text).strip()
+    if len(clean_title) > 58:
+        clean_title = clean_title[:55].rstrip() + "..."
+
+    words = clean_title.split()
+    lines: list[str] = []
+    cur = ""
+    for w in words:
+        test = f"{cur} {w}".strip()
+        bbox = draw.textbbox((0, 0), test, font=font)
+        if bbox[2] - bbox[0] <= width - 56:
+            cur = test
+        else:
+            if cur:
+                lines.append(cur)
+            cur = w
+            if len(lines) == 2:
+                break
+    if cur and len(lines) < 2:
+        lines.append(cur)
+
+    line_height = 46
+    total_text_h = len(lines) * line_height
+    y_start = (height - total_text_h) // 2 - 2
+
+    for idx_line, line in enumerate(lines):
+        draw.text((34, y_start + idx_line * line_height), line, font=font, fill=(248, 250, 252, 255))
+
+    card.save(out_png, "PNG")
+
+
 def fetch_pixabay_pool(query: str, need_count: int = 2) -> list[tuple[str, str]]:
-    """Lấy tối đa need_count ảnh/clip công nghệ sạch, sát chủ đề, loại bỏ tag lạc đề/sến."""
+    """Lấy tối đa need_count ảnh công nghệ sạch, chặn cứng tag đồ ăn/đời sống/cyborg."""
     if not PIXABAY_API_KEY or need_count <= 0:
         return []
 
     bad_tags = {
+        "food", "sushi", "roll", "rolls", "meal", "restaurant", "dining",
+        "drink", "coffee", "tea", "table", "dish", "plate", "eat", "eating",
+        "fruit", "vegetable", "cake", "pizza", "burger", "noodle", "salad",
         "concert", "stage", "singer", "music", "party", "wedding",
         "robot", "cyborg", "alien", "fantasy", "cartoon", "anime", "cosplay",
         "coral", "ocean", "underwater", "beach", "bed", "bedroom", "dress",
@@ -452,23 +507,22 @@ def fetch_pixabay_pool(query: str, need_count: int = 2) -> list[tuple[str, str]]
         if w.lower() not in {
             "b-roll", "screenshot", "image", "photo", "video", "showing",
             "with", "from", "that", "this", "artificial", "intelligence",
-            "user", "users", "thing", "things",
+            "user", "users", "thing", "things", "news", "update",
         }
     ]
-    base_q = " ".join(tech_keywords[:2]) if tech_keywords else "smartphone interface"
-    search_queries = [base_q, "laptop code", "mobile screen"]
+    base_q = " ".join(tech_keywords[:2]) if tech_keywords else "smartphone app"
+    search_queries = [base_q, "smartphone screen", "laptop code"]
 
     results: list[tuple[str, str]] = []
     seen_ids = set()
 
-    # Ưu tiên ảnh chụp công nghệ thực tế trước, chỉ lấy tối đa 1 video nếu thật sự sạch
     for q in search_queries:
         if len(results) >= need_count:
             break
         try:
             resp = requests.get(
                 "https://pixabay.com/api/",
-                params={"key": PIXABAY_API_KEY, "q": q, "image_type": "photo", "per_page": 12, "safesearch": "true"},
+                params={"key": PIXABAY_API_KEY, "q": q, "image_type": "photo", "per_page": 15, "safesearch": "true"},
                 timeout=15,
             )
             resp.raise_for_status()
@@ -477,7 +531,8 @@ def fetch_pixabay_pool(query: str, need_count: int = 2) -> list[tuple[str, str]]
             for hit in hits:
                 img_id = hit.get("id")
                 tags = (hit.get("tags") or "").lower()
-                if img_id in seen_ids or any(b in tags for b in bad_tags):
+                tag_tokens = set(re.findall(r"[a-z]+", tags))
+                if img_id in seen_ids or (tag_tokens & bad_tags):
                     continue
                 img_url = hit.get("largeImageURL") or hit.get("webformatURL")
                 if img_url:
@@ -505,76 +560,182 @@ def fetch_pixabay_pool(query: str, need_count: int = 2) -> list[tuple[str, str]]
     return results
 
 
-def render_image_segment(img_path: str, seg_duration: float, out_seg_mp4: str, mode: int = 0) -> None:
-    """Khung hình thống nhất 1080x1920: nền tối làm mờ đồng bộ + ảnh chính giữ đúng tỉ lệ."""
+def render_image_segment(
+    img_path: str,
+    seg_duration: float,
+    out_seg_mp4: str,
+    mode: int = 0,
+    card_png: str | None = None,
+) -> None:
+    """Render phân cảnh 1080x1920 mượt bằng pan/crop đổi góc + nền mờ + top headline card."""
     fps = 25
-    total_frames = max(int(math.ceil(seg_duration * fps)), 25)
-    z_expr = f"1+0.06*(on/{total_frames})" if mode % 2 == 0 else f"1.06-0.06*(on/{total_frames})"
+    d = max(seg_duration, 2.0)
 
-    filter_complex = (
-        f"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-        f"boxblur=28:8,eq=brightness=-0.38[bg];"
-        f"[0:v]scale=1000:1100:force_original_aspect_ratio=decrease,setsar=1,"
-        f"zoompan=z='{z_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={total_frames}:s=1000x1100:fps={fps},"
-        f"eq=brightness=-0.03[fg];"
-        f"[bg][fg]overlay=(W-w)/2:280:shortest=1,format=yuv420p[v]"
+    motion_idx = mode % 4
+    if motion_idx == 0:
+        fg_chain = (
+            "scale=1180:1080:force_original_aspect_ratio=increase,setsar=1,"
+            f"crop=w=1000:h=920:x='(iw-1000)*(t/{d:.2f})':y='(ih-920)/2',eq=brightness=-0.04[fg]"
+        )
+    elif motion_idx == 1:
+        fg_chain = (
+            "scale=1180:1080:force_original_aspect_ratio=increase,setsar=1,"
+            f"crop=w=1000:h=920:x='(iw-1000)*(1-(t/{d:.2f}))':y='(ih-920)/2',eq=brightness=-0.04[fg]"
+        )
+    elif motion_idx == 2:
+        fg_chain = (
+            "scale=1060:1160:force_original_aspect_ratio=increase,setsar=1,"
+            f"crop=w=1000:h=920:x='(iw-1000)/2':y='(ih-920)*(t/{d:.2f})',eq=brightness=-0.04[fg]"
+        )
+    else:
+        fg_chain = (
+            "scale=1060:1160:force_original_aspect_ratio=increase,setsar=1,"
+            f"crop=w=1000:h=920:x='(iw-1000)/2':y='(ih-920)*(1-(t/{d:.2f}))',eq=brightness=-0.04[fg]"
+        )
+
+    bg_chain = (
+        "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+        "boxblur=28:8,eq=brightness=-0.42[bg];"
     )
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-loop",
-        "1",
-        "-i",
-        img_path,
-        "-t",
-        f"{seg_duration:.2f}",
-        "-filter_complex",
-        filter_complex,
-        "-map",
-        "[v]",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "23",
-        "-an",
-        out_seg_mp4,
-    ]
+
+    if card_png and os.path.exists(card_png):
+        filter_complex = (
+            f"{bg_chain}"
+            f"[0:v]{fg_chain};"
+            f"[1:v]scale=1000:145,setsar=1[card];"
+            f"[bg][card]overlay=40:155:shortest=1[tmp];"
+            f"[tmp][fg]overlay=40:345:shortest=1,fps={fps},format=yuv420p[v]"
+        )
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-loop",
+            "1",
+            "-i",
+            img_path,
+            "-loop",
+            "1",
+            "-i",
+            card_png,
+            "-t",
+            f"{d:.2f}",
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[v]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-an",
+            out_seg_mp4,
+        ]
+    else:
+        filter_complex = (
+            f"{bg_chain}"
+            f"[0:v]{fg_chain};"
+            f"[bg][fg]overlay=40:345:shortest=1,fps={fps},format=yuv420p[v]"
+        )
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-loop",
+            "1",
+            "-i",
+            img_path,
+            "-t",
+            f"{d:.2f}",
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[v]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-an",
+            out_seg_mp4,
+        ]
+
     subprocess.run(cmd, check=True)
 
 
-def render_video_segment(clip_path: str, seg_duration: float, out_seg_mp4: str) -> None:
-    """Chuẩn hóa clip video về khung nội dung thống nhất 1080x1920."""
-    filter_complex = (
-        "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-        "boxblur=28:8,eq=brightness=-0.38[bg];"
-        "[0:v]scale=1000:1100:force_original_aspect_ratio=decrease,setsar=1,"
-        "eq=brightness=-0.05,fps=25[fg];"
-        "[bg][fg]overlay=(W-w)/2:280:shortest=1,format=yuv420p[v]"
+def render_video_segment(
+    clip_path: str,
+    seg_duration: float,
+    out_seg_mp4: str,
+    card_png: str | None = None,
+) -> None:
+    """Chuẩn hóa clip video về khung nội dung thống nhất 1080x1920 + card tiêu đề."""
+    bg_chain = (
+        "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+        "boxblur=28:8,eq=brightness=-0.42[bg];"
     )
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-stream_loop",
-        "-1",
-        "-i",
-        clip_path,
-        "-t",
-        f"{seg_duration:.2f}",
-        "-filter_complex",
-        filter_complex,
-        "-map",
-        "[v]",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "23",
-        "-an",
-        out_seg_mp4,
-    ]
+    fg_chain = (
+        "[0:v]scale=1000:920:force_original_aspect_ratio=increase,crop=1000:920,"
+        "setsar=1,eq=brightness=-0.05,fps=25[fg];"
+    )
+    if card_png and os.path.exists(card_png):
+        filter_complex = (
+            f"{bg_chain}{fg_chain}"
+            f"[1:v]scale=1000:145,setsar=1[card];"
+            f"[bg][card]overlay=40:155:shortest=1[tmp];"
+            f"[tmp][fg]overlay=40:345:shortest=1,format=yuv420p[v]"
+        )
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-stream_loop",
+            "-1",
+            "-i",
+            clip_path,
+            "-loop",
+            "1",
+            "-i",
+            card_png,
+            "-t",
+            f"{seg_duration:.2f}",
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[v]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-an",
+            out_seg_mp4,
+        ]
+    else:
+        filter_complex = f"{bg_chain}{fg_chain}[bg][fg]overlay=40:345:shortest=1,format=yuv420p[v]"
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-stream_loop",
+            "-1",
+            "-i",
+            clip_path,
+            "-t",
+            f"{seg_duration:.2f}",
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[v]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-an",
+            out_seg_mp4,
+        ]
     subprocess.run(cmd, check=True)
 
 
@@ -583,23 +744,26 @@ def build_short_video_hybrid(
     srt_path: str,
     out_mp4: str,
     article_url: str = "",
-    visual_hint: str = "smartphone interface",
+    visual_hint: str = "smartphone app",
+    story_title: str = "AI Tech Update",
 ) -> None:
-    """Chỉ dùng các nguồn hình ảnh thực sự hợp chủ đề; chia đều thời lượng theo số nguồn có được."""
+    """Dựng video dọc 1080x1920: ảnh sạch + pan/crop đổi góc + card tiêu đề + phụ đề."""
     duration = get_audio_duration(mp3_path)
     temp_files: list[str] = []
     segment_mp4s: list[str] = []
 
     try:
-        sources: list[tuple[str, str]] = []
+        card_path = "/tmp/headline_card.png"
+        create_headline_card(story_title, card_path)
+        temp_files.append(card_path)
 
+        sources: list[tuple[str, str]] = []
         article_imgs = fetch_article_images(article_url, max_images=2)
         for p in article_imgs:
             temp_files.append(p)
             sources.append((p, "image"))
 
-        # Chỉ bù tối đa 2 ảnh sạch từ Pixabay nếu ảnh bài báo chưa đủ
-        need_more = max(0, 3 - len(sources))
+        need_more = max(0, 4 - len(sources))
         pb_items = fetch_pixabay_pool(visual_hint, need_count=min(need_more, 2))
         for p, kind in pb_items:
             temp_files.append(p)
@@ -617,9 +781,9 @@ def build_short_video_hybrid(
         for i, (src_path, kind) in enumerate(sources):
             seg_out = f"/tmp/seg_{i}.mp4"
             if kind == "video":
-                render_video_segment(src_path, seg_dur, seg_out)
+                render_video_segment(src_path, seg_dur, seg_out, card_png=card_path)
             else:
-                render_image_segment(src_path, seg_dur, seg_out, mode=i)
+                render_image_segment(src_path, seg_dur, seg_out, mode=i, card_png=card_path)
             segment_mp4s.append(seg_out)
             temp_files.append(seg_out)
 
@@ -652,7 +816,7 @@ def build_short_video_hybrid(
                     f"subtitles='{escaped_srt}':force_style="
                     "'FontName=DejaVu Sans,FontSize=15,Bold=1,"
                     "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
-                    "BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=75'"
+                    "BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=85'"
                 ),
                 "-c:v",
                 "libx264",
@@ -687,23 +851,6 @@ def create_styled_bg_image(out_jpg: str, accent_variant: int = 0) -> None:
     img.save(out_jpg, "JPEG", quality=90)
 
 
-def send_telegram_audio(mp3_path: str, title: str, story_num: int) -> None:
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        raise ValueError("Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID environment variable.")
-
-    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendAudio"
-    with open(mp3_path, "rb") as f:
-        files = {"audio": (os.path.basename(mp3_path), f, "audio/mpeg")}
-        data = {
-            "chat_id": TELEGRAM_CHAT_ID,
-            "title": title[:64],
-            "performer": "AI News TTS",
-            "caption": f"Story {story_num} Voiceover ({TTS_VOICE})",
-        }
-        resp = requests.post(url, data=data, files=files, timeout=60)
-        resp.raise_for_status()
-
-
 def send_telegram_video(mp4_path: str, title: str, story_num: int) -> None:
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         raise ValueError("Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID environment variable.")
@@ -718,6 +865,7 @@ def send_telegram_video(mp4_path: str, title: str, story_num: int) -> None:
         }
         resp = requests.post(url, data=data, files=files, timeout=120)
         resp.raise_for_status()
+
 
 def main() -> None:
     articles = fetch_articles(hours=24, max_items=12)
@@ -752,6 +900,7 @@ def main() -> None:
                 out_mp4=mp4_file,
                 article_url=source_url,
                 visual_hint=visual_hint,
+                story_title=title,
             )
             send_telegram_video(mp4_file, title=title, story_num=idx)
             time.sleep(0.5)
@@ -766,6 +915,7 @@ def main() -> None:
                         pass
 
     print("Successfully generated scripts, videos, and sent to Telegram.")
+
 
 if __name__ == "__main__":
     main()
