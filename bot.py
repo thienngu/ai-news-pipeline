@@ -3,7 +3,6 @@ import datetime
 from email.utils import parsedate_to_datetime
 import html
 import json
-import math
 import os
 import random
 import re
@@ -263,7 +262,6 @@ def _is_highlight_word(word: str) -> bool:
     clean = re.sub(r"[^\w$%.-]", "", word)
     if not clean:
         return False
-    # Highlight số liệu, tiền tệ, phần trăm hoặc từ viết tắt / từ khóa nổi bật
     if re.search(r"[\d$%]", clean):
         return True
     if clean.isupper() and len(clean) >= 2:
@@ -275,7 +273,7 @@ def _is_highlight_word(word: str) -> bool:
 
 
 def create_ass_from_script(script_text: str, duration: float, ass_path: str, words_per_chunk: int = 3) -> None:
-    """Tạo file phụ đề ASS có highlight từ khóa/số liệu màu vàng chanh sáng trên nền chữ trắng."""
+    """Tạo file phụ đề ASS có highlight từ khóa/số liệu màu vàng sáng trên nền chữ trắng."""
     words = script_text.strip().split()
     if not words:
         return
@@ -283,7 +281,6 @@ def create_ass_from_script(script_text: str, duration: float, ass_path: str, wor
     total_words = len(words)
     elapsed = 0.0
 
-    # ASS màu dùng định dạng &H00BBGGRR (PrimaryColour trắng &H00FFFFFF, SecondaryColour vàng &H0000FFFF)
     header = (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
@@ -470,8 +467,136 @@ def _load_font(size: int, bold: bool = True):
     return ImageFont.load_default()
 
 
+def _wrap_text_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, max_lines: int = 3) -> list[str]:
+    clean = re.sub(r"\s+", " ", text).strip()
+    words = clean.split()
+    if not words:
+        return []
+    lines: list[str] = []
+    cur = ""
+    for w in words:
+        test = f"{cur} {w}".strip()
+        bbox = draw.textbbox((0, 0), test, font=font)
+        if bbox[2] - bbox[0] <= max_w:
+            cur = test
+        else:
+            if cur:
+                lines.append(cur)
+            cur = w
+            if len(lines) == max_lines:
+                break
+    if cur and len(lines) < max_lines:
+        lines.append(cur)
+    return lines
+
+
+def extract_callout_points(script_text: str, story_title: str, max_cards: int = 3) -> list[tuple[str, str]]:
+    """Trích 2-3 điểm nhấn / con số ngắn gọn từ script để làm card xen kẽ giữa các ảnh."""
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", script_text.strip()) if s.strip()]
+    points: list[tuple[str, str]] = []
+
+    # Ưu tiên câu có số liệu, tiền tệ, phần trăm hoặc từ khóa nổi bật
+    scored: list[tuple[int, str]] = []
+    for s in sentences:
+        score = 0
+        if re.search(r"(\$\d+|\d+%|\b\d+(?:,\d+)*(?:\.\d+)?\s*(?:million|billion|thousand|hours|minutes|days|tokens|models|apps|widgets)?\b)", s, flags=re.IGNORECASE):
+            score += 3
+        if re.search(r"\b(?:AI|API|GPU|LLM|Android|iOS|Google|OpenAI|Apple|Meta|Microsoft|free|instant|zero)\b", s):
+            score += 1
+        if 4 <= len(s.split()) <= 18:
+            score += 1
+        scored.append((score, s))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+
+    for idx, (sc, sent) in enumerate(scored):
+        if len(points) >= max_cards:
+            break
+        if sc == 0 and idx > 0:
+            continue
+
+        # Tìm cụm số/key stat nếu có để làm tag nổi bật trên card
+        stat_m = re.search(
+            r"(\$\d+(?:\.\d+)?\s*(?:billion|million|B|M)?|\d+(?:\.\d+)?%|\b\d+(?:,\d+)*\s*(?:hours|minutes|tokens|models|widgets|apps)\b)",
+            sent,
+            flags=re.IGNORECASE,
+        )
+        tag = stat_m.group(1).upper()[:18] if stat_m else f"KEY POINT 0{len(points) + 1}"
+
+        # Rút gọn câu thành ý chính ngắn (~6-9 từ) để đọc lướt nhanh trong 4-5s
+        words = [w for w in sent.split() if w != "—"]
+        short_body = " ".join(words[:9])
+        if len(words) > 9:
+            short_body += "..."
+
+        pair = (tag, short_body)
+        if pair not in points:
+            points.append(pair)
+
+    if not points:
+        points.append(("KEY INSIGHT", story_title[:56]))
+
+    return points[:max_cards]
+
+
+def create_callout_card_image(tag_text: str, body_text: str, out_jpg: str, variant: int = 0) -> None:
+    """Tạo ảnh card điểm nhấn 1200x1100 (độ phân giải cao để pan/crop mượt) cho các nhịp xen kẽ."""
+    w, h = 1200, 1100
+    palettes = [
+        ((15, 23, 42), (30, 41, 59), (56, 189, 248), (250, 204, 21)),
+        ((17, 24, 39), (31, 41, 55), (45, 212, 191), (125, 211, 252)),
+        ((20, 18, 38), (35, 31, 64), (129, 140, 248), (250, 204, 21)),
+    ]
+    bg_top, box_bg, accent, highlight = palettes[variant % len(palettes)]
+
+    img = Image.new("RGB", (w, h), bg_top)
+    draw = ImageDraw.Draw(img)
+
+    # Vẽ lưới nhẹ hiện đại kiểu tech editorial
+    grid_color = (255, 255, 255)
+    grid_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gdraw = ImageDraw.Draw(grid_layer)
+    for gx in range(80, w, 80):
+        gdraw.line([(gx, 0), (gx, h)], fill=(*grid_color, 14), width=1)
+    for gy in range(80, h, 80):
+        gdraw.line([(0, gy), (w, gy)], fill=(*grid_color, 14), width=1)
+    img = Image.alpha_composite(img.convert("RGBA"), grid_layer).convert("RGB")
+    draw = ImageDraw.Draw(img)
+
+    # Khung hộp điểm nhấn lớn ở giữa
+    box_x0, box_y0, box_x1, box_y1 = 90, 190, w - 90, h - 190
+    draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=28, fill=box_bg, outline=accent, width=3)
+    draw.rounded_rectangle([box_x0, box_y0, box_x0 + 16, box_y1], radius=8, fill=accent)
+
+    # Pill tag nổi bật ở trên hộp
+    tag_font = _load_font(34, bold=True)
+    tag_clean = tag_text.strip()
+    tb = draw.textbbox((0, 0), tag_clean, font=tag_font)
+    pill_w = min(w - 220, (tb[2] - tb[0]) + 48)
+    pill_x0, pill_y0 = box_x0 + 54, box_y0 + 56
+    draw.rounded_rectangle([pill_x0, pill_y0, pill_x0 + pill_w, pill_y0 + 64], radius=14, fill=accent)
+    draw.text((pill_x0 + 24, pill_y0 + 12), tag_clean, font=tag_font, fill=(15, 23, 42))
+
+    # Nội dung chính của card điểm nhấn (highlight các từ có số/chữ hoa/từ khóa)
+    body_font = _load_font(62, bold=True)
+    lines = _wrap_text_lines(draw, body_text, body_font, max_w=(box_x1 - box_x0) - 108, max_lines=4)
+    line_h = 84
+    cur_y = pill_y0 + 125
+
+    for line in lines:
+        cur_x = box_x0 + 54
+        for tok in line.split():
+            fill_col = highlight if _is_highlight_word(tok) else (248, 250, 252)
+            draw.text((cur_x, cur_y), tok, font=body_font, fill=fill_col)
+            wb = draw.textbbox((0, 0), tok + " ", font=body_font)
+            cur_x += wb[2] - wb[0]
+        cur_y += line_h
+
+    img.save(out_jpg, "JPEG", quality=92)
+
+
 def fetch_article_images(article_url: str, max_images: int = 3) -> list[str]:
-    """Lấy ảnh OG/Twitter trước, sau đó cào thêm ảnh thật trong nội dung bài báo."""
+    """Lấy tối đa max_images ảnh sát nhất từ bài báo gốc."""
     if not article_url or not article_url.startswith("http"):
         return []
     headers = {"User-Agent": "Mozilla/5.0 (compatible; TechNewsBot/1.0)"}
@@ -496,24 +621,6 @@ def fetch_article_images(article_url: str, max_images: int = 3) -> list[str]:
             abs_url = urljoin(article_url, clean_url)
             if abs_url.startswith("http") and abs_url not in candidates:
                 candidates.append(abs_url)
-
-    img_tags = re.findall(r"<img\b[^>]*>", page_html, flags=re.IGNORECASE)
-    skip_tokens = ("avatar", "icon", "logo", "sprite", "emoji", "badge", "pixel", "tracking", "author")
-    for tag in img_tags:
-        src_m = re.search(r'(?:data-src|data-lazy-src|src)=["\']([^"\']+)["\']', tag, flags=re.IGNORECASE)
-        if not src_m:
-            continue
-        raw_src = html.unescape(src_m.group(1)).strip()
-        if not raw_src or raw_src.startswith("data:"):
-            continue
-        abs_url = urljoin(article_url, raw_src)
-        low = abs_url.lower()
-        if any(tok in low for tok in skip_tokens) or low.endswith(".svg"):
-            continue
-        if abs_url.startswith("http") and abs_url not in candidates:
-            candidates.append(abs_url)
-        if len(candidates) >= max_images * 4:
-            break
 
     saved_paths: list[str] = []
     for idx, img_url in enumerate(candidates, start=1):
@@ -550,26 +657,9 @@ def create_headline_card(title_text: str, out_png: str) -> None:
     draw.rectangle([0, 0, 12, height], fill=(56, 189, 248, 255))
 
     font = _load_font(38, bold=True)
-    clean_title = re.sub(r"\s+", " ", title_text).strip()
-    if len(clean_title) > 58:
-        clean_title = clean_title[:55].rstrip() + "..."
-
-    words = clean_title.split()
-    lines: list[str] = []
-    cur = ""
-    for w in words:
-        test = f"{cur} {w}".strip()
-        bbox = draw.textbbox((0, 0), test, font=font)
-        if bbox[2] - bbox[0] <= width - 56:
-            cur = test
-        else:
-            if cur:
-                lines.append(cur)
-            cur = w
-            if len(lines) == 2:
-                break
-    if cur and len(lines) < 2:
-        lines.append(cur)
+    lines = _wrap_text_lines(draw, title_text, font, max_w=width - 56, max_lines=2)
+    if lines and len(lines[-1]) > 56:
+        lines[-1] = lines[-1][:53].rstrip() + "..."
 
     line_height = 46
     total_text_h = len(lines) * line_height
@@ -637,7 +727,7 @@ def fetch_pixabay_pool(
     need_count: int = 3,
     story_title: str = "",
 ) -> list[tuple[str, str]]:
-    """Lấy ảnh sát chủ đề; cho phép Galaxy đời mới, chỉ chặn đời cũ/đồ ăn/đời sống/cyborg."""
+    """Lấy ảnh sát chủ đề; cho phép Galaxy đời mới, chặn thiết bị đời cũ/đồ ăn/đời sống/cyborg."""
     if not PIXABAY_API_KEY or need_count <= 0:
         return []
 
@@ -649,6 +739,7 @@ def fetch_pixabay_pool(
         "robot", "cyborg", "alien", "fantasy", "cartoon", "anime", "cosplay",
         "coral", "ocean", "underwater", "beach", "bed", "bedroom", "dress",
         "vintage", "retro", "old", "outdated", "note",
+        "battery", "charging", "charger", "cable",
         "girl", "woman", "man", "model", "portrait", "selfie",
         "camera", "dslr", "lens", "microphone", "tripod",
     }
@@ -711,7 +802,7 @@ def render_image_segment(
     mode: int = 0,
     card_png: str | None = None,
 ) -> None:
-    """Render phân cảnh 1080x1920 mượt bằng pan/crop an toàn (tránh rê sát mép)."""
+    """Render phân cảnh 1080x1920 mượt bằng pan/crop an toàn."""
     fps = 25
     d = max(seg_duration, 1.5)
 
@@ -821,7 +912,7 @@ def build_short_video_hybrid(
     story_title: str = "AI Tech Update",
     spoken_script: str = "",
 ) -> None:
-    """Dựng video dọc 1080x1920 với ảnh sát nội dung + pan/crop mượt + phụ đề highlight từ khóa/số liệu."""
+    """Xen kẽ card điểm nhấn giữa các ảnh sát nội dung để clip ~35s có 6-7 nhịp đổi hình."""
     duration = get_audio_duration(mp3_path)
     temp_files: list[str] = []
     segment_mp4s: list[str] = []
@@ -831,37 +922,64 @@ def build_short_video_hybrid(
         create_headline_card(story_title, card_path)
         temp_files.append(card_path)
 
-        pool: list[tuple[str, str]] = []
-        article_imgs = fetch_article_images(article_url, max_images=3)
-        for p in article_imgs:
+        photo_pool: list[str] = []
+        for p in fetch_article_images(article_url, max_images=3):
             temp_files.append(p)
-            pool.append((p, "image"))
+            photo_pool.append(p)
 
-        need_pb = max(0, 4 - len(pool))
+        need_pb = max(0, 3 - len(photo_pool))
         if need_pb > 0:
-            pb_items = fetch_pixabay_pool(visual_hint, need_count=min(need_pb, 3), story_title=story_title)
-            for p, kind in pb_items:
+            for p, _kind in fetch_pixabay_pool(visual_hint, need_count=need_pb, story_title=story_title):
                 temp_files.append(p)
-                pool.append((p, kind))
+                photo_pool.append(p)
 
-        if not pool:
+        if not photo_pool:
             fb_path = "/tmp/fb_0.jpg"
             create_styled_bg_image(fb_path, 0)
             temp_files.append(fb_path)
-            pool.append((fb_path, "image"))
+            photo_pool.append(fb_path)
 
-        num_segments = max(len(pool), min(6, int(round(duration / 5.0))))
-        seg_dur = duration / num_segments
+        # Tạo tối đa 3 card điểm nhấn từ chính nội dung script
+        callout_pool: list[str] = []
+        points = extract_callout_points(spoken_script or story_title, story_title, max_cards=3)
+        for c_idx, (tag_txt, body_txt) in enumerate(points):
+            c_path = f"/tmp/callout_{c_idx}.jpg"
+            create_callout_card_image(tag_txt, body_txt, c_path, variant=c_idx)
+            temp_files.append(c_path)
+            callout_pool.append(c_path)
 
-        sources: list[tuple[str, str]] = []
-        last_path = None
-        for idx in range(num_segments):
-            candidates = [item for item in pool if item[0] != last_path] or pool
-            chosen = candidates[idx % len(candidates)]
-            sources.append(chosen)
-            last_path = chosen[0]
+        # Ghép xen kẽ Ảnh -> Card điểm nhấn -> Ảnh -> Card điểm nhấn... (tối đa 7 nhịp)
+        timeline: list[str] = []
+        p_i = 0
+        c_i = 0
+        while len(timeline) < 7:
+            if p_i < len(photo_pool):
+                timeline.append(photo_pool[p_i])
+                p_i += 1
+            elif len(photo_pool) > 1 and (not timeline or timeline[-1] != photo_pool[len(timeline) % len(photo_pool)]):
+                timeline.append(photo_pool[len(timeline) % len(photo_pool)])
 
-        for i, (src_path, _kind) in enumerate(sources):
+            if len(timeline) >= 7:
+                break
+
+            if c_i < len(callout_pool):
+                timeline.append(callout_pool[c_i])
+                c_i += 1
+            elif len(timeline) < 6 and len(photo_pool) == 1:
+                timeline.append(photo_pool[0])
+            else:
+                break
+
+        # Đảm bảo ít nhất 5-7 phân cảnh cho clip ~30-45s
+        while len(timeline) < 5:
+            next_item = callout_pool[len(timeline) % len(callout_pool)] if callout_pool else photo_pool[0]
+            if timeline and next_item == timeline[-1] and len(photo_pool) > 1:
+                next_item = photo_pool[len(timeline) % len(photo_pool)]
+            timeline.append(next_item)
+
+        seg_dur = duration / len(timeline)
+
+        for i, src_path in enumerate(timeline):
             seg_out = f"/tmp/seg_{i}.mp4"
             render_image_segment(src_path, seg_dur, seg_out, mode=i, card_png=card_path)
             segment_mp4s.append(seg_out)
@@ -880,8 +998,6 @@ def build_short_video_hybrid(
             check=True,
         )
 
-        # Tạo file .ass highlight từ khóa/số liệu nếu có script, fallback về .srt nếu cần
-        sub_filter = ""
         if spoken_script.strip():
             ass_path = out_mp4.replace(".mp4", ".ass")
             create_ass_from_script(spoken_script, duration, ass_path, words_per_chunk=3)
@@ -978,36 +1094,4 @@ def main() -> None:
         visual_hint = story["visual"]
         source_url = story["source_url"]
 
-        mp3_file = f"/tmp/story_{idx}.mp3"
-        srt_file = f"/tmp/story_{idx}.srt"
-        mp4_file = f"/tmp/story_{idx}.mp4"
-        try:
-            generate_mp3(spoken_script, mp3_file, voice=TTS_VOICE)
-            duration = get_audio_duration(mp3_file)
-            create_srt_from_script(spoken_script, duration, srt_file, words_per_chunk=3)
-            build_short_video_hybrid(
-                mp3_path=mp3_file,
-                srt_path=srt_file,
-                out_mp4=mp4_file,
-                article_url=source_url,
-                visual_hint=visual_hint,
-                story_title=title,
-                spoken_script=spoken_script,
-            )
-            send_telegram_video(mp4_file, title=title, story_num=idx)
-            time.sleep(0.5)
-        except Exception as exc:
-            print(f"[WARN] Failed video/send for Story {idx}: {exc}")
-        finally:
-            for fpath in (mp3_file, srt_file, mp4_file):
-                if os.path.exists(fpath):
-                    try:
-                        os.remove(fpath)
-                    except OSError:
-                        pass
-
-    print("Successfully generated scripts, videos, and sent to Telegram.")
-
-
-if __name__ == "__main__":
-    main()
+        mp3_file
