@@ -116,6 +116,7 @@ def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
 
     return unique_items
 
+
 def generate_scripts_with_gemini(articles: list[dict], max_retries: int = 4) -> str:
     if not GEMINI_API_KEY:
         raise ValueError("Missing GEMINI_API_KEY environment variable.")
@@ -199,13 +200,14 @@ Articles:
             if not is_retryable or attempt == max_retries:
                 raise
 
-            sleep_sec = 2 ** attempt  # 2s, 4s, 8s
+            sleep_sec = 2 ** attempt
             print(f"[WARN] Gemini attempt {attempt}/{max_retries} failed ({exc}). Retrying in {sleep_sec}s...")
             time.sleep(sleep_sec)
 
     if last_exc:
         raise last_exc
     raise RuntimeError("Unexpected failure in generate_scripts_with_gemini.")
+
 
 def split_message(text: str, limit: int = 3900) -> list[str]:
     if len(text) <= limit:
@@ -515,33 +517,28 @@ def _wrap_text_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, max
     return lines
 
 
-def _trim_complete_phrase(phrase: str, max_words: int = 8) -> str:
-    """Lấy trọn một vế/mệnh đề gọn ý theo dấu ngắt hoặc số từ an toàn, tránh cắt ngang ý."""
-    cleaned = re.sub(r"\s+", " ", phrase).strip(" ,;—-")
-    if not cleaned:
-        return ""
+def _extract_core_callout(sentence: str, fallback_title: str) -> str:
+    """Rút gọn câu thành cụm ý chính 4-6 từ, trọn vẹn, không cắt ngang vế."""
+    s = re.sub(r"\s+", " ", sentence).strip()
+    for sep in ("—", ",", ";"):
+        if sep in s:
+            tail = s.split(sep)[-1].strip(" .!?")
+            tail_words = tail.split()
+            if 3 <= len(tail_words) <= 7 and tail_words[0].lower() not in {"to", "for", "with", "and", "or", "of"}:
+                return " ".join(tail_words)
 
-    # Ưu tiên lấy trọn mệnh đề ngắn trước dấu em-dash hoặc dấu phẩy nếu đã đủ ý (>= 4 từ)
-    parts = re.split(r"\s*(?:—|,|;)\s*", cleaned)
-    for p in parts:
-        p_words = p.strip().split()
-        if 4 <= len(p_words) <= max_words:
-            return " ".join(p_words)
+    words = [w.strip(".,!?") for w in s.split() if w != "—"]
+    stop_end = {"to", "for", "with", "and", "or", "of", "in", "on", "at", "by", "your", "their", "the", "a", "an", "that", "which"}
+    limit = min(6, len(words))
+    while limit > 3 and words[limit - 1].lower() in stop_end:
+        limit -= 1
 
-    words = cleaned.split()
-    if len(words) <= max_words:
-        return " ".join(words)
+    core = " ".join(words[:limit]).strip()
+    if core:
+        return core
 
-    # Nếu câu dài hơn max_words, dừng ở từ nối/giới từ gần nhất trong khoảng 5..max_words để không cắt cụt cụm danh từ
-    stop_tail = {"to", "for", "with", "and", "or", "of", "in", "on", "at", "by", "your", "their", "the", "a", "an"}
-    cut_idx = max_words
-    for i in range(max_words, 4, -1):
-        if words[i - 1].lower().strip(".,!?") not in stop_tail:
-            cut_idx = i
-            break
-
-    trimmed = " ".join(words[:cut_idx]).rstrip(".,!?")
-    return f"{trimmed}..."
+    fb_words = [w.strip(".,!?") for w in fallback_title.split()]
+    return " ".join(fb_words[:6])
 
 
 def extract_callout_points(script_text: str, story_title: str, max_cards: int = 3) -> list[tuple[str, str]]:
@@ -582,7 +579,7 @@ def extract_callout_points(script_text: str, story_title: str, max_cards: int = 
         )
         tag = stat_m.group(1).upper()[:18] if stat_m else f"KEY POINT 0{len(points) + 1}"
 
-        short_body = _trim_complete_phrase(sent, max_words=8)
+        short_body = _extract_core_callout(sent, story_title)
         if not short_body:
             continue
 
@@ -591,7 +588,7 @@ def extract_callout_points(script_text: str, story_title: str, max_cards: int = 
             points.append(pair)
 
     if not points:
-        points.append(("KEY INSIGHT", _trim_complete_phrase(story_title, max_words=7) or story_title[:50]))
+        points.append(("KEY INSIGHT", _extract_core_callout(story_title, story_title) or story_title[:50]))
 
     return points[:max_cards]
 
@@ -778,7 +775,7 @@ def fetch_pixabay_pool(
     need_count: int = 3,
     story_title: str = "",
 ) -> list[tuple[str, str]]:
-    """Lấy ảnh sát chủ đề; cho phép Galaxy đời mới, chặn thiết bị đời cũ/đồ ăn/đời sống/cyborg."""
+    """Lấy ảnh sát chủ đề; cho phép Galaxy đời mới, chặn đời cũ/đồ ăn/đời sống/cyborg/vũ trụ."""
     if not PIXABAY_API_KEY or need_count <= 0:
         return []
 
@@ -789,6 +786,7 @@ def fetch_pixabay_pool(
         "concert", "stage", "singer", "music", "party", "wedding",
         "robot", "cyborg", "alien", "fantasy", "cartoon", "anime", "cosplay",
         "coral", "ocean", "underwater", "beach", "bed", "bedroom", "dress",
+        "space", "star", "stars", "nebula", "cosmos", "night", "sky",
         "vintage", "retro", "old", "outdated", "note", "note9", "note20", "iphonex",
         "battery", "charging", "charger", "cable", "navigation", "button", "buttons", "keypad",
         "girl", "woman", "man", "model", "portrait", "selfie",
@@ -1027,7 +1025,6 @@ def build_short_video_hybrid(
 
         seg_dur = duration / len(timeline)
 
-        # Gán mode lệch pha nếu ảnh bị lặp lại ở cuối để đổi góc crop/zoom rõ rệt
         for i, src_path in enumerate(timeline):
             seg_out = f"/tmp/seg_{i}.mp4"
             mode_val = i + (2 if src_path in timeline[:i] else 0)
