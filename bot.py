@@ -434,60 +434,34 @@ def fetch_article_images(article_url: str, max_images: int = 2) -> list[str]:
     return saved_paths
 
 import random
-
-def fetch_pixabay_pool(query: str, need_count: int = 5) -> list[tuple[str, str]]:
-    """Lấy danh sách nhiều ảnh/clip công nghệ thực tế khác nhau từ Pixabay (tránh hình cyborg/robot sến)."""
-    if not PIXABAY_API_KEY:
+def fetch_pixabay_pool(query: str, need_count: int = 2) -> list[tuple[str, str]]:
+    """Lấy tối đa need_count ảnh/clip công nghệ sạch, sát chủ đề, loại bỏ tag lạc đề/sến."""
+    if not PIXABAY_API_KEY or need_count <= 0:
         return []
 
-    bad_tags = {"concert", "stage", "singer", "music", "party", "wedding", "robot", "cyborg", "alien", "fantasy", "cartoon"}
+    bad_tags = {
+        "concert", "stage", "singer", "music", "party", "wedding",
+        "robot", "cyborg", "alien", "fantasy", "cartoon", "anime", "cosplay",
+        "coral", "ocean", "underwater", "beach", "bed", "bedroom", "dress",
+        "vintage", "retro", "girl", "woman", "man", "model", "portrait",
+    }
+
     tech_keywords = [
         w.lower()
         for w in re.findall(r"[A-Za-z]{3,}", query)
-        if w.lower() not in {"b-roll", "screenshot", "image", "photo", "video", "showing", "with", "from", "that", "this", "artificial", "intelligence"}
+        if w.lower() not in {
+            "b-roll", "screenshot", "image", "photo", "video", "showing",
+            "with", "from", "that", "this", "artificial", "intelligence",
+            "user", "users", "thing", "things",
+        }
     ]
-    base_q = " ".join(tech_keywords[:2]) if tech_keywords else "smartphone app"
-    search_queries = [base_q, "technology screen", "coding computer"]
+    base_q = " ".join(tech_keywords[:2]) if tech_keywords else "smartphone interface"
+    search_queries = [base_q, "laptop code", "mobile screen"]
 
     results: list[tuple[str, str]] = []
     seen_ids = set()
 
-    # 1. Thử lấy tối đa 2 video B-roll khác nhau
-    for q in search_queries:
-        if len(results) >= 2:
-            break
-        try:
-            resp = requests.get(
-                "https://pixabay.com/api/videos/",
-                params={"key": PIXABAY_API_KEY, "q": q, "per_page": 10, "safesearch": "true"},
-                timeout=15,
-            )
-            resp.raise_for_status()
-            hits = resp.json().get("hits") or []
-            random.shuffle(hits)
-            for hit in hits:
-                vid_id = hit.get("id")
-                tags = (hit.get("tags") or "").lower()
-                if vid_id in seen_ids or any(b in tags for b in bad_tags):
-                    continue
-                vids = hit.get("videos") or {}
-                for size_key in ("medium", "small", "large"):
-                    url = (vids.get(size_key) or {}).get("url")
-                    if url:
-                        dl = requests.get(url, timeout=40)
-                        dl.raise_for_status()
-                        out_mp4 = f"/tmp/pb_vid_{vid_id}.mp4"
-                        with open(out_mp4, "wb") as f:
-                            f.write(dl.content)
-                        seen_ids.add(vid_id)
-                        results.append((out_mp4, "video"))
-                        break
-                if len(results) >= 2:
-                    break
-        except Exception as exc:
-            print(f"[WARN] Pixabay video fetch failed ({q}): {exc}")
-
-    # 2. Lấy thêm ảnh thực tế cho đủ need_count
+    # Ưu tiên ảnh chụp công nghệ thực tế trước, chỉ lấy tối đa 1 video nếu thật sự sạch
     for q in search_queries:
         if len(results) >= need_count:
             break
@@ -514,7 +488,11 @@ def fetch_pixabay_pool(query: str, need_count: int = 5) -> list[tuple[str, str]]
                     with open(raw_img, "wb") as f:
                         f.write(dl.content)
                     with Image.open(raw_img) as im:
-                        im.convert("RGB").save(out_jpg, "JPEG", quality=90)
+                        im = im.convert("RGB")
+                        w, h = im.size
+                        if w < 500 or h < 300:
+                            continue
+                        im.save(out_jpg, "JPEG", quality=90)
                     if os.path.exists(raw_img):
                         os.remove(raw_img)
                     seen_ids.add(img_id)
@@ -528,24 +506,18 @@ def fetch_pixabay_pool(query: str, need_count: int = 5) -> list[tuple[str, str]]
 
 
 def render_image_segment(img_path: str, seg_duration: float, out_seg_mp4: str, mode: int = 0) -> None:
-    """Biến 1 ảnh thành đoạn video 1080x1920 giữ đúng tỉ lệ gốc, không bóp méo hình."""
+    """Khung hình thống nhất 1080x1920: nền tối làm mờ đồng bộ + ảnh chính giữ đúng tỉ lệ."""
     fps = 25
     total_frames = max(int(math.ceil(seg_duration * fps)), 25)
+    z_expr = f"1+0.06*(on/{total_frames})" if mode % 2 == 0 else f"1.06-0.06*(on/{total_frames})"
 
-    # Dùng zoom nhẹ trong zoompan trên canvas giữ tỉ lệ để không kéo giãn ảnh
-    if mode % 2 == 0:
-        z_expr = f"1+0.07*(on/{total_frames})"
-    else:
-        z_expr = f"1.07-0.07*(on/{total_frames})"
-
-    # Đặt ảnh vào khung 1080x1350 (vùng nội dung đẹp phía trên phụ đề), nền tối/mờ 1080x1920
     filter_complex = (
         f"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-        f"boxblur=26:6,eq=brightness=-0.28[bg];"
-        f"[0:v]scale=1020:1150:force_original_aspect_ratio=decrease,setsar=1,"
-        f"zoompan=z='{z_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={total_frames}:s=1020x1150:fps={fps},"
-        f"eq=brightness=-0.04[fg];"
-        f"[bg][fg]overlay=(W-w)/2:260:shortest=1,format=yuv420p[v]"
+        f"boxblur=28:8,eq=brightness=-0.38[bg];"
+        f"[0:v]scale=1000:1100:force_original_aspect_ratio=decrease,setsar=1,"
+        f"zoompan=z='{z_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={total_frames}:s=1000x1100:fps={fps},"
+        f"eq=brightness=-0.03[fg];"
+        f"[bg][fg]overlay=(W-w)/2:280:shortest=1,format=yuv420p[v]"
     )
     cmd = [
         "ffmpeg",
@@ -573,10 +545,13 @@ def render_image_segment(img_path: str, seg_duration: float, out_seg_mp4: str, m
 
 
 def render_video_segment(clip_path: str, seg_duration: float, out_seg_mp4: str) -> None:
-    """Chuẩn hóa clip video về 1080x1920 giữ đúng tỉ lệ bằng scale + crop."""
-    vf = (
-        "scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,setsar=1,eq=brightness=-0.12,fps=25,format=yuv420p"
+    """Chuẩn hóa clip video về khung nội dung thống nhất 1080x1920."""
+    filter_complex = (
+        "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+        "boxblur=28:8,eq=brightness=-0.38[bg];"
+        "[0:v]scale=1000:1100:force_original_aspect_ratio=decrease,setsar=1,"
+        "eq=brightness=-0.05,fps=25[fg];"
+        "[bg][fg]overlay=(W-w)/2:280:shortest=1,format=yuv420p[v]"
     )
     cmd = [
         "ffmpeg",
@@ -587,8 +562,10 @@ def render_video_segment(clip_path: str, seg_duration: float, out_seg_mp4: str) 
         clip_path,
         "-t",
         f"{seg_duration:.2f}",
-        "-vf",
-        vf,
+        "-filter_complex",
+        filter_complex,
+        "-map",
+        "[v]",
         "-c:v",
         "libx264",
         "-preset",
@@ -600,42 +577,42 @@ def render_video_segment(clip_path: str, seg_duration: float, out_seg_mp4: str) 
     ]
     subprocess.run(cmd, check=True)
 
+
 def build_short_video_hybrid(
     mp3_path: str,
     srt_path: str,
     out_mp4: str,
     article_url: str = "",
-    visual_hint: str = "smartphone technology",
+    visual_hint: str = "smartphone interface",
 ) -> None:
-    """Dùng 6 phân cảnh từ 6 nguồn ảnh/video khác nhau, không lặp lại cảnh."""
+    """Chỉ dùng các nguồn hình ảnh thực sự hợp chủ đề; chia đều thời lượng theo số nguồn có được."""
     duration = get_audio_duration(mp3_path)
-    num_segments = 6
-    seg_dur = duration / num_segments
-
     temp_files: list[str] = []
     segment_mp4s: list[str] = []
 
     try:
+        sources: list[tuple[str, str]] = []
+
         article_imgs = fetch_article_images(article_url, max_images=2)
-        temp_files.extend(article_imgs)
+        for p in article_imgs:
+            temp_files.append(p)
+            sources.append((p, "image"))
 
-        sources: list[tuple[str, str]] = [(p, "image") for p in article_imgs]
-
-        need_more = max(0, num_segments - len(sources))
-        pb_items = fetch_pixabay_pool(visual_hint, need_count=need_more)
+        # Chỉ bù tối đa 2 ảnh sạch từ Pixabay nếu ảnh bài báo chưa đủ
+        need_more = max(0, 3 - len(sources))
+        pb_items = fetch_pixabay_pool(visual_hint, need_count=min(need_more, 2))
         for p, kind in pb_items:
             temp_files.append(p)
             sources.append((p, kind))
 
-        # Chỉ tạo nền dự phòng nếu cả bài báo lẫn Pixabay đều thiếu
-        while len(sources) < num_segments:
-            idx = len(sources)
-            fb_path = f"/tmp/fb_{idx}.jpg"
-            create_styled_bg_image(fb_path, accent_variant=idx)
+        if not sources:
+            fb_path = "/tmp/fb_0.jpg"
+            create_styled_bg_image(fb_path, 0)
             temp_files.append(fb_path)
             sources.append((fb_path, "image"))
 
-        sources = sources[:num_segments]
+        num_segments = len(sources)
+        seg_dur = duration / num_segments
 
         for i, (src_path, kind) in enumerate(sources):
             seg_out = f"/tmp/seg_{i}.mp4"
@@ -674,8 +651,8 @@ def build_short_video_hybrid(
                 (
                     f"subtitles='{escaped_srt}':force_style="
                     "'FontName=DejaVu Sans,FontSize=15,Bold=1,"
-                    "PrimaryColour=&H0000FFFF,OutlineColour=&H80000000,"
-                    "BorderStyle=3,Outline=1,Shadow=0,Alignment=2,MarginV=65'"
+                    "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
+                    "BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=75'"
                 ),
                 "-c:v",
                 "libx264",
@@ -699,6 +676,7 @@ def build_short_video_hybrid(
                     os.remove(p)
                 except OSError:
                     pass
+
 
 def create_styled_bg_image(out_jpg: str, accent_variant: int = 0) -> None:
     """Tạo ảnh nền tối 1080x1920 dự phòng khi thiếu ảnh/key."""
