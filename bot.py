@@ -435,21 +435,31 @@ def fetch_article_images(article_url: str, max_images: int = 2) -> list[str]:
 
 
 def fetch_pixabay_media(query: str, need_video: bool = False) -> tuple[str | None, str]:
-    """Lấy 1 clip hoặc 1 ảnh từ Pixabay API làm nguồn bổ sung. Trả về (file_path, 'video'|'image')."""
+    """Lấy 1 clip hoặc 1 ảnh công nghệ sạch từ Pixabay API."""
     if not PIXABAY_API_KEY:
         return None, "image"
 
-    q = " ".join(re.findall(r"[A-Za-z0-9]+", query)[:3]) or "artificial intelligence"
+    tech_keywords = [
+        w.lower()
+        for w in re.findall(r"[A-Za-z]{3,}", query)
+        if w.lower() not in {"b-roll", "screenshot", "image", "photo", "video", "showing", "with", "from", "that", "this"}
+    ]
+    q = " ".join(tech_keywords[:2]) if tech_keywords else "smartphone technology"
+
     try:
         if need_video:
             resp = requests.get(
                 "https://pixabay.com/api/videos/",
-                params={"key": PIXABAY_API_KEY, "q": q, "per_page": 5, "safesearch": "true"},
+                params={"key": PIXABAY_API_KEY, "q": q, "per_page": 6, "safesearch": "true"},
                 timeout=15,
             )
             resp.raise_for_status()
             hits = resp.json().get("hits") or []
             for hit in hits:
+                tags = (hit.get("tags") or "").lower()
+                # Loại các clip dễ ra cảnh sân khấu/nhạc hội/đám đông
+                if any(bad in tags for bad in ("concert", "stage", "singer", "music", "party", "wedding")):
+                    continue
                 vids = hit.get("videos") or {}
                 for size_key in ("medium", "large", "small"):
                     info = vids.get(size_key) or {}
@@ -464,12 +474,15 @@ def fetch_pixabay_media(query: str, need_video: bool = False) -> tuple[str | Non
 
         resp = requests.get(
             "https://pixabay.com/api/",
-            params={"key": PIXABAY_API_KEY, "q": q, "image_type": "photo", "per_page": 5, "safesearch": "true"},
+            params={"key": PIXABAY_API_KEY, "q": q, "image_type": "photo", "per_page": 6, "safesearch": "true"},
             timeout=15,
         )
         resp.raise_for_status()
         hits = resp.json().get("hits") or []
         for hit in hits:
+            tags = (hit.get("tags") or "").lower()
+            if any(bad in tags for bad in ("concert", "stage", "singer", "music", "party", "wedding")):
+                continue
             img_url = hit.get("largeImageURL") or hit.get("webformatURL")
             if img_url:
                 dl = requests.get(img_url, timeout=20)
@@ -490,26 +503,19 @@ def fetch_pixabay_media(query: str, need_video: bool = False) -> tuple[str | Non
     return None, "image"
 
 
-def create_styled_bg_image(out_jpg: str, accent_variant: int = 0) -> None:
-    """Tạo ảnh nền tối 1080x1920 dự phòng khi thiếu ảnh/key."""
-    base_colors = [(14, 19, 32), (20, 17, 34), (12, 24, 30)]
-    bg = base_colors[accent_variant % len(base_colors)]
-    img = Image.new("RGB", (1080, 1920), color=bg)
-    img = img.filter(ImageFilter.GaussianBlur(radius=2))
-    img.save(out_jpg, "JPEG", quality=90)
-
-
 def render_image_segment(img_path: str, seg_duration: float, out_seg_mp4: str, zoom_in: bool = True) -> None:
-    """Biến 1 ảnh thành đoạn video dọc 1080x1920 có hiệu ứng zoom chậm (Ken Burns)."""
+    """Biến 1 ảnh thành đoạn video 1080x1920 có nền mờ (blurred backdrop) + zoom nhẹ."""
     fps = 25
     total_frames = max(int(math.ceil(seg_duration * fps)), 25)
-    zoom_expr = f"1+0.12*(on/{total_frames})" if zoom_in else f"1.12-0.12*(on/{total_frames})"
+    zoom_expr = f"1+0.08*(on/{total_frames})" if zoom_in else f"1.08-0.08*(on/{total_frames})"
 
-    vf = (
-        f"scale=1080:1920:force_original_aspect_ratio=decrease,"
-        f"pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=0x0E1320,"
-        f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={total_frames}:s=1080x1920:fps={fps},"
-        f"eq=brightness=-0.10,format=yuv420p"
+    filter_complex = (
+        f"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+        f"boxblur=24:6,eq=brightness=-0.22[bg];"
+        f"[0:v]scale=1040:1200:force_original_aspect_ratio=decrease,"
+        f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={total_frames}:s=1040x1040:fps={fps},"
+        f"eq=brightness=-0.05[fg];"
+        f"[bg][fg]overlay=(W-w)/2:(H-h)/2-60:shortest=1,format=yuv420p[v]"
     )
     cmd = [
         "ffmpeg",
@@ -520,8 +526,10 @@ def render_image_segment(img_path: str, seg_duration: float, out_seg_mp4: str, z
         img_path,
         "-t",
         f"{seg_duration:.2f}",
-        "-vf",
-        vf,
+        "-filter_complex",
+        filter_complex,
+        "-map",
+        "[v]",
         "-c:v",
         "libx264",
         "-preset",
@@ -532,7 +540,6 @@ def render_image_segment(img_path: str, seg_duration: float, out_seg_mp4: str, z
         out_seg_mp4,
     ]
     subprocess.run(cmd, check=True)
-
 
 def render_video_segment(clip_path: str, seg_duration: float, out_seg_mp4: str) -> None:
     """Chuẩn hóa clip video về khung dọc 1080x1920 đúng độ dài phân cảnh."""
@@ -561,6 +568,15 @@ def render_video_segment(clip_path: str, seg_duration: float, out_seg_mp4: str) 
         out_seg_mp4,
     ]
     subprocess.run(cmd, check=True)
+
+
+def create_styled_bg_image(out_jpg: str, accent_variant: int = 0) -> None:
+    """Tạo ảnh nền tối 1080x1920 dự phòng khi thiếu ảnh/key."""
+    base_colors = [(14, 19, 32), (20, 17, 34), (12, 24, 30)]
+    bg = base_colors[accent_variant % len(base_colors)]
+    img = Image.new("RGB", (1080, 1920), color=bg)
+    img = img.filter(ImageFilter.GaussianBlur(radius=2))
+    img.save(out_jpg, "JPEG", quality=90)
 
 
 def build_short_video_hybrid(
@@ -659,9 +675,9 @@ def build_short_video_hybrid(
                 "-vf",
                 (
                     f"subtitles='{escaped_srt}':force_style="
-                    "'FontName=DejaVu Sans,FontSize=22,Bold=1,"
-                    "PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,"
-                    "BorderStyle=3,Outline=2,Alignment=2,MarginV=180'"
+                    "'FontName=DejaVu Sans,FontSize=15,Bold=1,"
+                    "PrimaryColour=&H0000FFFF,OutlineColour=&H80000000,"
+                    "BorderStyle=3,Outline=1,Shadow=0,Alignment=2,MarginV=95'"
                 ),
                 "-c:v",
                 "libx264",
@@ -747,7 +763,7 @@ def main() -> None:
 
             if RENDER_ALL_STORIES or idx == 1:
                 duration = get_audio_duration(mp3_file)
-                create_srt_from_script(spoken_script, duration, srt_file, words_per_chunk=5)
+                create_srt_from_script(spoken_script, duration, srt_file, words_per_chunk=3)
                 build_short_video_hybrid(
                     mp3_path=mp3_file,
                     srt_path=srt_file,
