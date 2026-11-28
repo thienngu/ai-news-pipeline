@@ -66,13 +66,9 @@ def clean_html(text: str) -> str:
 
 
 def clean_telegram_text(text: str) -> str:
-    # Xóa các dòng phân cách ---, ***, ___
     text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
-    # Xóa heading kiểu ### ở đầu dòng
     text = re.sub(r"^#{1,6}\s*", "", text, flags=re.MULTILINE)
-    # Xóa toàn bộ dấu * (cả ** lẫn * đơn) và backtick `
     text = re.sub(r"[*`]+", "", text)
-    # Gộp nhiều dòng trống liên tiếp thành tối đa 2 dòng trống
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
@@ -109,7 +105,6 @@ def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
             print(f"[WARN] Failed to fetch {source_name}: {exc}")
 
     selected = recent_items if recent_items else fallback_items
-    # Deduplicate by title
     seen = set()
     unique_items = []
     for item in selected:
@@ -277,9 +272,6 @@ def create_srt_from_script(script_text: str, duration: float, srt_path: str, wor
 
 
 def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict]:
-    """
-    Trả về danh sách dict gồm: title, script, visual, source_url cho từng STORY.
-    """
     results = []
     blocks = re.split(r"(?=^STORY\s+\d+\b)", formatted_text.strip(), flags=re.MULTILINE)
 
@@ -324,7 +316,6 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
 
 
 def prepare_text_for_tts(text: str) -> str:
-    # 1. Chuẩn hóa tên thương hiệu/thuật ngữ để TTS phát âm tự nhiên, không đọc "dot"
     replacements = {
         r"\bCharacter\.AI\b": "Character A I",
         r"\bOpenAI\b": "Open A I",
@@ -345,16 +336,12 @@ def prepare_text_for_tts(text: str) -> str:
     for pattern, repl in replacements.items():
         text = re.sub(pattern, repl, text)
 
-    # 2. Chuyển ký hiệu tiền tệ & phần trăm sang chữ nói tự nhiên
     text = re.sub(r"\$(\d+(?:\.\d+)?)\s?[Bb]\b", r"\1 billion dollars", text)
     text = re.sub(r"\$(\d+(?:\.\d+)?)\s?[Mm]\b", r"\1 million dollars", text)
     text = re.sub(r"(\d+(?:\.\d+)?)%", r"\1 percent", text)
 
-    # 3. Chuẩn hóa dấu ngắt nhịp để giọng đọc lên xuống có hồn hơn
     text = text.replace(" - ", " — ")
     text = text.replace("...", " — ")
-
-    # Đảm bảo sau dấu chấm/hỏi/than luôn có khoảng trắng chuẩn để TTS nghỉ nhịp
     text = re.sub(r"([.!?])([A-Za-z])", r"\1 \2", text)
     text = re.sub(r"\s{2,}", " ", text).strip()
     return text
@@ -381,8 +368,29 @@ def generate_mp3(text: str, output_path: str, voice: str = TTS_VOICE) -> None:
     asyncio.run(_synth_mp3_async(text, output_path, voice))
 
 
-def fetch_article_images(article_url: str, max_images: int = 2) -> list[str]:
-    """Lấy tối đa max_images ảnh đại diện/OG từ bài báo gốc."""
+def _load_font(size: int, bold: bool = True):
+    candidates = (
+        [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        ]
+        if bold
+        else [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        ]
+    )
+    for fp in candidates:
+        if os.path.exists(fp):
+            try:
+                return ImageFont.truetype(fp, size)
+            except Exception:
+                pass
+    return ImageFont.load_default()
+
+
+def fetch_article_images(article_url: str, max_images: int = 3) -> list[str]:
+    """Lấy ảnh OG/Twitter trước, sau đó cào thêm ảnh thật trong nội dung bài báo."""
     if not article_url or not article_url.startswith("http"):
         return []
     headers = {"User-Agent": "Mozilla/5.0 (compatible; TechNewsBot/1.0)"}
@@ -400,7 +408,7 @@ def fetch_article_images(article_url: str, max_images: int = 2) -> list[str]:
         r'<meta[^>]+name=["\']twitter:image["\'][^>]+content=["\']([^"\']+)["\']',
         r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+name=["\']twitter:image["\']',
     ]
-    candidates = []
+    candidates: list[str] = []
     for pat in meta_patterns:
         for m in re.findall(pat, page_html, flags=re.IGNORECASE):
             clean_url = html.unescape(m).strip()
@@ -408,7 +416,26 @@ def fetch_article_images(article_url: str, max_images: int = 2) -> list[str]:
             if abs_url.startswith("http") and abs_url not in candidates:
                 candidates.append(abs_url)
 
-    saved_paths = []
+    # Cào thêm các thẻ <img> trong trang nếu chưa đủ ứng viên
+    img_tags = re.findall(r"<img\b[^>]*>", page_html, flags=re.IGNORECASE)
+    skip_tokens = ("avatar", "icon", "logo", "sprite", "emoji", "badge", "pixel", "tracking", "author")
+    for tag in img_tags:
+        src_m = re.search(r'(?:data-src|data-lazy-src|src)=["\']([^"\']+)["\']', tag, flags=re.IGNORECASE)
+        if not src_m:
+            continue
+        raw_src = html.unescape(src_m.group(1)).strip()
+        if not raw_src or raw_src.startswith("data:"):
+            continue
+        abs_url = urljoin(article_url, raw_src)
+        low = abs_url.lower()
+        if any(tok in low for tok in skip_tokens) or low.endswith(".svg"):
+            continue
+        if abs_url.startswith("http") and abs_url not in candidates:
+            candidates.append(abs_url)
+        if len(candidates) >= max_images * 4:
+            break
+
+    saved_paths: list[str] = []
     for idx, img_url in enumerate(candidates, start=1):
         if len(saved_paths) >= max_images:
             break
@@ -422,7 +449,7 @@ def fetch_article_images(article_url: str, max_images: int = 2) -> list[str]:
             with Image.open(raw_path) as im:
                 im = im.convert("RGB")
                 w, h = im.size
-                if w < 400 or h < 200:
+                if w < 520 or h < 280:
                     continue
                 im.save(final_path, "JPEG", quality=90)
                 saved_paths.append(final_path)
@@ -436,25 +463,13 @@ def fetch_article_images(article_url: str, max_images: int = 2) -> list[str]:
 
 
 def create_headline_card(title_text: str, out_png: str) -> None:
-    """Tạo card tiêu đề gọn gàng 1000x145 (PNG) đặt phía trên khung ảnh chính."""
+    """Tạo card tiêu đề gọn gàng 1000x145 đặt phía trên khung ảnh chính."""
     width, height = 1000, 145
-    card = Image.new("RGBA", (width, height), (15, 23, 42, 230))
+    card = Image.new("RGBA", (width, height), (15, 23, 42, 232))
     draw = ImageDraw.Draw(card)
-
-    # Thanh accent dọc bên trái kiểu tech editorial
     draw.rectangle([0, 0, 12, height], fill=(56, 189, 248, 255))
 
-    font = None
-    for font_path in (
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    ):
-        if os.path.exists(font_path):
-            font = ImageFont.truetype(font_path, 38)
-            break
-    if font is None:
-        font = ImageFont.load_default()
-
+    font = _load_font(38, bold=True)
     clean_title = re.sub(r"\s+", " ", title_text).strip()
     if len(clean_title) > 58:
         clean_title = clean_title[:55].rstrip() + "..."
@@ -486,8 +501,24 @@ def create_headline_card(title_text: str, out_png: str) -> None:
     card.save(out_png, "PNG")
 
 
-def fetch_pixabay_pool(query: str, need_count: int = 2) -> list[tuple[str, str]]:
-    """Lấy tối đa need_count ảnh công nghệ sạch, chặn cứng tag đồ ăn/đời sống/cyborg."""
+def create_segment_badge(label: str, out_png: str) -> None:
+    """Tạo nhãn nhỏ góc trên phải khung ảnh để tạo nhịp chuyển cảnh rõ ràng."""
+    width, height = 260, 48
+    badge = Image.new("RGBA", (width, height), (2, 6, 23, 210))
+    draw = ImageDraw.Draw(badge)
+    draw.rounded_rectangle([0, 0, width - 1, height - 1], radius=10, outline=(56, 189, 248, 200), width=2)
+
+    font = _load_font(22, bold=True)
+    txt = label.upper()[:22]
+    bbox = draw.textbbox((0, 0), txt, font=font)
+    tw = bbox[2] - bbox[0]
+    th = bbox[3] - bbox[1]
+    draw.text(((width - tw) // 2, (height - th) // 2 - 2), txt, font=font, fill=(125, 211, 252, 255))
+    badge.save(out_png, "PNG")
+
+
+def fetch_pixabay_pool(query: str, need_count: int = 3) -> list[tuple[str, str]]:
+    """Lấy ảnh công nghệ hiện đại, trung tính; chặn cứng đồ ăn, đời sống, cyborg và thiết bị đời cũ."""
     if not PIXABAY_API_KEY or need_count <= 0:
         return []
 
@@ -498,7 +529,8 @@ def fetch_pixabay_pool(query: str, need_count: int = 2) -> list[tuple[str, str]]
         "concert", "stage", "singer", "music", "party", "wedding",
         "robot", "cyborg", "alien", "fantasy", "cartoon", "anime", "cosplay",
         "coral", "ocean", "underwater", "beach", "bed", "bedroom", "dress",
-        "vintage", "retro", "girl", "woman", "man", "model", "portrait",
+        "vintage", "retro", "old", "outdated", "note", "galaxy",
+        "girl", "woman", "man", "model", "portrait", "selfie",
     }
 
     tech_keywords = [
@@ -507,11 +539,11 @@ def fetch_pixabay_pool(query: str, need_count: int = 2) -> list[tuple[str, str]]
         if w.lower() not in {
             "b-roll", "screenshot", "image", "photo", "video", "showing",
             "with", "from", "that", "this", "artificial", "intelligence",
-            "user", "users", "thing", "things", "news", "update",
+            "user", "users", "thing", "things", "news", "update", "phone", "phones",
         }
     ]
-    base_q = " ".join(tech_keywords[:2]) if tech_keywords else "smartphone app"
-    search_queries = [base_q, "smartphone screen", "laptop code"]
+    base_q = " ".join(tech_keywords[:2]) if tech_keywords else "digital interface"
+    search_queries = [base_q, "software code", "modern workspace", "data screen"]
 
     results: list[tuple[str, str]] = []
     seen_ids = set()
@@ -522,7 +554,7 @@ def fetch_pixabay_pool(query: str, need_count: int = 2) -> list[tuple[str, str]]
         try:
             resp = requests.get(
                 "https://pixabay.com/api/",
-                params={"key": PIXABAY_API_KEY, "q": q, "image_type": "photo", "per_page": 15, "safesearch": "true"},
+                params={"key": PIXABAY_API_KEY, "q": q, "image_type": "photo", "per_page": 18, "safesearch": "true"},
                 timeout=15,
             )
             resp.raise_for_status()
@@ -545,7 +577,7 @@ def fetch_pixabay_pool(query: str, need_count: int = 2) -> list[tuple[str, str]]
                     with Image.open(raw_img) as im:
                         im = im.convert("RGB")
                         w, h = im.size
-                        if w < 500 or h < 300:
+                        if w < 600 or h < 350:
                             continue
                         im.save(out_jpg, "JPEG", quality=90)
                     if os.path.exists(raw_img):
@@ -566,31 +598,48 @@ def render_image_segment(
     out_seg_mp4: str,
     mode: int = 0,
     card_png: str | None = None,
+    badge_png: str | None = None,
 ) -> None:
-    """Render phân cảnh 1080x1920 mượt bằng pan/crop đổi góc + nền mờ + top headline card."""
+    """Đa dạng hóa khung ảnh + hướng pan/crop để video có nhịp chuyển động rõ rệt."""
     fps = 25
-    d = max(seg_duration, 2.0)
+    d = max(seg_duration, 1.5)
 
-    motion_idx = mode % 4
-    if motion_idx == 0:
+    # Xoay vòng 5 layout/chuyển động khác nhau giữa các phân cảnh
+    preset_id = mode % 5
+    if preset_id == 0:
+        # Khung rộng tiêu chuẩn, pan trái -> phải
+        fg_w, fg_h, pos_x, pos_y = 1000, 920, 40, 345
         fg_chain = (
-            "scale=1180:1080:force_original_aspect_ratio=increase,setsar=1,"
-            f"crop=w=1000:h=920:x='(iw-1000)*(t/{d:.2f})':y='(ih-920)/2',eq=brightness=-0.04[fg]"
+            "scale=1220:1120:force_original_aspect_ratio=increase,setsar=1,"
+            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})*(t/{d:.2f})':y='(ih-{fg_h})/2',eq=brightness=-0.03[fg]"
         )
-    elif motion_idx == 1:
+    elif preset_id == 1:
+        # Khung hơi cao hơn, pan trên -> dưới
+        fg_w, fg_h, pos_x, pos_y = 1000, 980, 40, 320
         fg_chain = (
-            "scale=1180:1080:force_original_aspect_ratio=increase,setsar=1,"
-            f"crop=w=1000:h=920:x='(iw-1000)*(1-(t/{d:.2f}))':y='(ih-920)/2',eq=brightness=-0.04[fg]"
+            "scale=1120:1240:force_original_aspect_ratio=increase,setsar=1,"
+            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})/2':y='(ih-{fg_h})*(t/{d:.2f})',eq=brightness=-0.03[fg]"
         )
-    elif motion_idx == 2:
+    elif preset_id == 2:
+        # Cận cảnh (zoom/crop sâu hơn vào một vùng), pan phải -> trái
+        fg_w, fg_h, pos_x, pos_y = 1000, 880, 40, 365
         fg_chain = (
-            "scale=1060:1160:force_original_aspect_ratio=increase,setsar=1,"
-            f"crop=w=1000:h=920:x='(iw-1000)/2':y='(ih-920)*(t/{d:.2f})',eq=brightness=-0.04[fg]"
+            "scale=1420:1250:force_original_aspect_ratio=increase,setsar=1,"
+            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})*(1-(t/{d:.2f}))':y='(ih-{fg_h})*0.35',eq=brightness=-0.02[fg]"
+        )
+    elif preset_id == 3:
+        # Khung gọn hơn, canh hơi lệch trái, pan dưới -> trên
+        fg_w, fg_h, pos_x, pos_y = 940, 860, 40, 370
+        fg_chain = (
+            "scale=1160:1160:force_original_aspect_ratio=increase,setsar=1,"
+            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})/2':y='(ih-{fg_h})*(1-(t/{d:.2f}))',eq=brightness=-0.03[fg]"
         )
     else:
+        # Khung hơi lệch phải, pan trái -> phải chậm
+        fg_w, fg_h, pos_x, pos_y = 940, 880, 100, 355
         fg_chain = (
-            "scale=1060:1160:force_original_aspect_ratio=increase,setsar=1,"
-            f"crop=w=1000:h=920:x='(iw-1000)/2':y='(ih-920)*(1-(t/{d:.2f}))',eq=brightness=-0.04[fg]"
+            "scale=1200:1120:force_original_aspect_ratio=increase,setsar=1,"
+            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})*(t/{d:.2f})':y='(ih-{fg_h})*0.6',eq=brightness=-0.03[fg]"
         )
 
     bg_chain = (
@@ -598,69 +647,52 @@ def render_image_segment(
         "boxblur=28:8,eq=brightness=-0.42[bg];"
     )
 
-    if card_png and os.path.exists(card_png):
-        filter_complex = (
-            f"{bg_chain}"
-            f"[0:v]{fg_chain};"
-            f"[1:v]scale=1000:145,setsar=1[card];"
-            f"[bg][card]overlay=40:155:shortest=1[tmp];"
-            f"[tmp][fg]overlay=40:345:shortest=1,fps={fps},format=yuv420p[v]"
-        )
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-loop",
-            "1",
-            "-i",
-            img_path,
-            "-loop",
-            "1",
-            "-i",
-            card_png,
-            "-t",
-            f"{d:.2f}",
-            "-filter_complex",
-            filter_complex,
-            "-map",
-            "[v]",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "23",
-            "-an",
-            out_seg_mp4,
-        ]
-    else:
-        filter_complex = (
-            f"{bg_chain}"
-            f"[0:v]{fg_chain};"
-            f"[bg][fg]overlay=40:345:shortest=1,fps={fps},format=yuv420p[v]"
-        )
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-loop",
-            "1",
-            "-i",
-            img_path,
-            "-t",
-            f"{d:.2f}",
-            "-filter_complex",
-            filter_complex,
-            "-map",
-            "[v]",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "23",
-            "-an",
-            out_seg_mp4,
-        ]
+    inputs = ["-loop", "1", "-i", img_path]
+    complex_parts = [bg_chain, f"[0:v]{fg_chain};"]
+    cur_label = "[bg]"
+    inp_idx = 1
 
+    if card_png and os.path.exists(card_png):
+        inputs.extend(["-loop", "1", "-i", card_png])
+        complex_parts.append(f"[{inp_idx}:v]scale=1000:145,setsar=1[card];")
+        complex_parts.append(f"{cur_label}[card]overlay=40:155:shortest=1[after_card];")
+        cur_label = "[after_card]"
+        inp_idx += 1
+
+    complex_parts.append(f"{cur_label}[fg]overlay={pos_x}:{pos_y}:shortest=1[after_fg];")
+    cur_label = "[after_fg]"
+
+    if badge_png and os.path.exists(badge_png):
+        inputs.extend(["-loop", "1", "-i", badge_png])
+        bx = max(40, pos_x + fg_w - 280)
+        by = max(160, pos_y + 20)
+        complex_parts.append(f"[{inp_idx}:v]setsar=1[badge];")
+        complex_parts.append(f"{cur_label}[badge]overlay={bx}:{by}:shortest=1[after_badge];")
+        cur_label = "[after_badge]"
+        inp_idx += 1
+
+    complex_parts.append(f"{cur_label}fps={fps},format=yuv420p[v]")
+    filter_complex = "".join(complex_parts)
+
+    cmd = [
+        "ffmpeg",
+        "-y",
+        *inputs,
+        "-t",
+        f"{d:.2f}",
+        "-filter_complex",
+        filter_complex,
+        "-map",
+        "[v]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-an",
+        out_seg_mp4,
+    ]
     subprocess.run(cmd, check=True)
 
 
@@ -744,10 +776,10 @@ def build_short_video_hybrid(
     srt_path: str,
     out_mp4: str,
     article_url: str = "",
-    visual_hint: str = "smartphone app",
+    visual_hint: str = "digital interface",
     story_title: str = "AI Tech Update",
 ) -> None:
-    """Dựng video dọc 1080x1920: ảnh sạch + pan/crop đổi góc + card tiêu đề + phụ đề."""
+    """Dựng video dọc 1080x1920 với nhịp đổi cảnh ~4-5s/cảnh, tránh lặp 2 cảnh kề nhau."""
     duration = get_audio_duration(mp3_path)
     temp_files: list[str] = []
     segment_mp4s: list[str] = []
@@ -757,33 +789,48 @@ def build_short_video_hybrid(
         create_headline_card(story_title, card_path)
         temp_files.append(card_path)
 
-        sources: list[tuple[str, str]] = []
-        article_imgs = fetch_article_images(article_url, max_images=2)
+        pool: list[tuple[str, str]] = []
+        article_imgs = fetch_article_images(article_url, max_images=3)
         for p in article_imgs:
             temp_files.append(p)
-            sources.append((p, "image"))
+            pool.append((p, "image"))
 
-        need_more = max(0, 4 - len(sources))
-        pb_items = fetch_pixabay_pool(visual_hint, need_count=min(need_more, 2))
+        pb_items = fetch_pixabay_pool(visual_hint, need_count=3)
         for p, kind in pb_items:
             temp_files.append(p)
-            sources.append((p, kind))
+            pool.append((p, kind))
 
-        if not sources:
+        if not pool:
             fb_path = "/tmp/fb_0.jpg"
             create_styled_bg_image(fb_path, 0)
             temp_files.append(fb_path)
-            sources.append((fb_path, "image"))
+            pool.append((fb_path, "image"))
 
-        num_segments = len(sources)
+        # Nhịp ~4.2s mỗi phân cảnh (tối thiểu 5 cảnh, tối đa 8 cảnh)
+        num_segments = max(5, min(8, int(round(duration / 4.2))))
         seg_dur = duration / num_segments
+
+        # Chọn chuỗi phân cảnh tránh lặp trực tiếp 2 cảnh liền kề nếu có >= 2 nguồn
+        sources: list[tuple[str, str]] = []
+        last_path = None
+        for idx in range(num_segments):
+            candidates = [item for item in pool if item[0] != last_path] or pool
+            chosen = candidates[idx % len(candidates)]
+            sources.append(chosen)
+            last_path = chosen[0]
+
+        badge_labels = ["THE HOOK", "CONTEXT", "KEY DETAIL", "WHY IT MATTERS", "REAL IMPACT", "THE SHIFT", "BOTTOM LINE", "TAKEAWAY"]
 
         for i, (src_path, kind) in enumerate(sources):
             seg_out = f"/tmp/seg_{i}.mp4"
+            badge_out = f"/tmp/badge_{i}.png"
+            create_segment_badge(badge_labels[i % len(badge_labels)], badge_out)
+            temp_files.append(badge_out)
+
             if kind == "video":
                 render_video_segment(src_path, seg_dur, seg_out, card_png=card_path)
             else:
-                render_image_segment(src_path, seg_dur, seg_out, mode=i, card_png=card_path)
+                render_image_segment(src_path, seg_dur, seg_out, mode=i, card_png=card_path, badge_png=badge_out)
             segment_mp4s.append(seg_out)
             temp_files.append(seg_out)
 
