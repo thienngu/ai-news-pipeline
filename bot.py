@@ -433,74 +433,99 @@ def fetch_article_images(article_url: str, max_images: int = 2) -> list[str]:
 
     return saved_paths
 
+import random
 
-def fetch_pixabay_media(query: str, need_video: bool = False) -> tuple[str | None, str]:
-    """Lấy 1 clip hoặc 1 ảnh công nghệ sạch từ Pixabay API."""
+def fetch_pixabay_pool(query: str, need_count: int = 5) -> list[tuple[str, str]]:
+    """Lấy danh sách nhiều ảnh/clip công nghệ thực tế khác nhau từ Pixabay (tránh hình cyborg/robot sến)."""
     if not PIXABAY_API_KEY:
-        return None, "image"
+        return []
 
+    bad_tags = {"concert", "stage", "singer", "music", "party", "wedding", "robot", "cyborg", "alien", "fantasy", "cartoon"}
     tech_keywords = [
         w.lower()
         for w in re.findall(r"[A-Za-z]{3,}", query)
-        if w.lower() not in {"b-roll", "screenshot", "image", "photo", "video", "showing", "with", "from", "that", "this"}
+        if w.lower() not in {"b-roll", "screenshot", "image", "photo", "video", "showing", "with", "from", "that", "this", "artificial", "intelligence"}
     ]
-    q = " ".join(tech_keywords[:2]) if tech_keywords else "smartphone technology"
+    base_q = " ".join(tech_keywords[:2]) if tech_keywords else "smartphone app"
+    search_queries = [base_q, "technology screen", "coding computer"]
 
-    try:
-        if need_video:
+    results: list[tuple[str, str]] = []
+    seen_ids = set()
+
+    # 1. Thử lấy tối đa 2 video B-roll khác nhau
+    for q in search_queries:
+        if len(results) >= 2:
+            break
+        try:
             resp = requests.get(
                 "https://pixabay.com/api/videos/",
-                params={"key": PIXABAY_API_KEY, "q": q, "per_page": 6, "safesearch": "true"},
+                params={"key": PIXABAY_API_KEY, "q": q, "per_page": 10, "safesearch": "true"},
                 timeout=15,
             )
             resp.raise_for_status()
             hits = resp.json().get("hits") or []
+            random.shuffle(hits)
             for hit in hits:
+                vid_id = hit.get("id")
                 tags = (hit.get("tags") or "").lower()
-                # Loại các clip dễ ra cảnh sân khấu/nhạc hội/đám đông
-                if any(bad in tags for bad in ("concert", "stage", "singer", "music", "party", "wedding")):
+                if vid_id in seen_ids or any(b in tags for b in bad_tags):
                     continue
                 vids = hit.get("videos") or {}
-                for size_key in ("medium", "large", "small"):
-                    info = vids.get(size_key) or {}
-                    url = info.get("url")
+                for size_key in ("medium", "small", "large"):
+                    url = (vids.get(size_key) or {}).get("url")
                     if url:
                         dl = requests.get(url, timeout=40)
                         dl.raise_for_status()
-                        out_mp4 = "/tmp/pixabay_clip.mp4"
+                        out_mp4 = f"/tmp/pb_vid_{vid_id}.mp4"
                         with open(out_mp4, "wb") as f:
                             f.write(dl.content)
-                        return out_mp4, "video"
+                        seen_ids.add(vid_id)
+                        results.append((out_mp4, "video"))
+                        break
+                if len(results) >= 2:
+                    break
+        except Exception as exc:
+            print(f"[WARN] Pixabay video fetch failed ({q}): {exc}")
 
-        resp = requests.get(
-            "https://pixabay.com/api/",
-            params={"key": PIXABAY_API_KEY, "q": q, "image_type": "photo", "per_page": 6, "safesearch": "true"},
-            timeout=15,
-        )
-        resp.raise_for_status()
-        hits = resp.json().get("hits") or []
-        for hit in hits:
-            tags = (hit.get("tags") or "").lower()
-            if any(bad in tags for bad in ("concert", "stage", "singer", "music", "party", "wedding")):
-                continue
-            img_url = hit.get("largeImageURL") or hit.get("webformatURL")
-            if img_url:
-                dl = requests.get(img_url, timeout=20)
-                dl.raise_for_status()
-                raw_img = "/tmp/pixabay_raw.jpg"
-                out_jpg = "/tmp/pixabay_img.jpg"
-                with open(raw_img, "wb") as f:
-                    f.write(dl.content)
-                with Image.open(raw_img) as im:
-                    im = im.convert("RGB")
-                    im.save(out_jpg, "JPEG", quality=90)
-                if os.path.exists(raw_img):
-                    os.remove(raw_img)
-                return out_jpg, "image"
-    except Exception as exc:
-        print(f"[WARN] Pixabay API error: {exc}")
+    # 2. Lấy thêm ảnh thực tế cho đủ need_count
+    for q in search_queries:
+        if len(results) >= need_count:
+            break
+        try:
+            resp = requests.get(
+                "https://pixabay.com/api/",
+                params={"key": PIXABAY_API_KEY, "q": q, "image_type": "photo", "per_page": 12, "safesearch": "true"},
+                timeout=15,
+            )
+            resp.raise_for_status()
+            hits = resp.json().get("hits") or []
+            random.shuffle(hits)
+            for hit in hits:
+                img_id = hit.get("id")
+                tags = (hit.get("tags") or "").lower()
+                if img_id in seen_ids or any(b in tags for b in bad_tags):
+                    continue
+                img_url = hit.get("largeImageURL") or hit.get("webformatURL")
+                if img_url:
+                    dl = requests.get(img_url, timeout=20)
+                    dl.raise_for_status()
+                    raw_img = f"/tmp/pb_raw_{img_id}.jpg"
+                    out_jpg = f"/tmp/pb_img_{img_id}.jpg"
+                    with open(raw_img, "wb") as f:
+                        f.write(dl.content)
+                    with Image.open(raw_img) as im:
+                        im.convert("RGB").save(out_jpg, "JPEG", quality=90)
+                    if os.path.exists(raw_img):
+                        os.remove(raw_img)
+                    seen_ids.add(img_id)
+                    results.append((out_jpg, "image"))
+                if len(results) >= need_count:
+                    break
+        except Exception as exc:
+            print(f"[WARN] Pixabay image fetch failed ({q}): {exc}")
 
-    return None, "image"
+    return results
+
 
 def render_image_segment(img_path: str, seg_duration: float, out_seg_mp4: str, mode: int = 0) -> None:
     """Biến 1 ảnh thành đoạn video 1080x1920 giữ đúng tỉ lệ gốc, không bóp méo hình."""
@@ -575,15 +600,14 @@ def render_video_segment(clip_path: str, seg_duration: float, out_seg_mp4: str) 
     ]
     subprocess.run(cmd, check=True)
 
-
 def build_short_video_hybrid(
     mp3_path: str,
     srt_path: str,
     out_mp4: str,
     article_url: str = "",
-    visual_hint: str = "artificial intelligence technology",
+    visual_hint: str = "smartphone technology",
 ) -> None:
-    """Chia 6 phân cảnh (~5-6s/cảnh) để tăng nhịp đổi hình, tránh lặp liên tiếp và không bóp méo ảnh."""
+    """Dùng 6 phân cảnh từ 6 nguồn ảnh/video khác nhau, không lặp lại cảnh."""
     duration = get_audio_duration(mp3_path)
     num_segments = 6
     seg_dur = duration / num_segments
@@ -595,35 +619,23 @@ def build_short_video_hybrid(
         article_imgs = fetch_article_images(article_url, max_images=2)
         temp_files.extend(article_imgs)
 
-        pb_vid, pb_vid_kind = fetch_pixabay_media(visual_hint, need_video=True)
-        if pb_vid:
-            temp_files.append(pb_vid)
+        sources: list[tuple[str, str]] = [(p, "image") for p in article_imgs]
 
-        pb_img, pb_img_kind = fetch_pixabay_media("artificial intelligence smartphone", need_video=False)
-        if pb_img:
-            temp_files.append(pb_img)
+        need_more = max(0, num_segments - len(sources))
+        pb_items = fetch_pixabay_pool(visual_hint, need_count=need_more)
+        for p, kind in pb_items:
+            temp_files.append(p)
+            sources.append((p, kind))
 
-        pool: list[tuple[str, str]] = []
-        for p in article_imgs:
-            pool.append((p, "image"))
-        if pb_vid:
-            pool.append((pb_vid, pb_vid_kind))
-        if pb_img:
-            pool.append((pb_img, pb_img_kind))
-        if not pool:
-            fb = "/tmp/fb_0.jpg"
-            create_styled_bg_image(fb, 0)
-            temp_files.append(fb)
-            pool.append((fb, "image"))
+        # Chỉ tạo nền dự phòng nếu cả bài báo lẫn Pixabay đều thiếu
+        while len(sources) < num_segments:
+            idx = len(sources)
+            fb_path = f"/tmp/fb_{idx}.jpg"
+            create_styled_bg_image(fb_path, accent_variant=idx)
+            temp_files.append(fb_path)
+            sources.append((fb_path, "image"))
 
-        # Xây chuỗi 6 cảnh sao cho 2 cảnh kề nhau không trùng cùng 1 file nếu có >= 2 nguồn
-        sources: list[tuple[str, str]] = []
-        last_path = None
-        for idx in range(num_segments):
-            candidates = [item for item in pool if item[0] != last_path] or pool
-            chosen = candidates[idx % len(candidates)]
-            sources.append(chosen)
-            last_path = chosen[0]
+        sources = sources[:num_segments]
 
         for i, (src_path, kind) in enumerate(sources):
             seg_out = f"/tmp/seg_{i}.mp4"
@@ -643,19 +655,7 @@ def build_short_video_hybrid(
         merged_bg = "/tmp/merged_bg.mp4"
         temp_files.append(merged_bg)
         subprocess.run(
-            [
-                "ffmpeg",
-                "-y",
-                "-f",
-                "concat",
-                "-safe",
-                "0",
-                "-i",
-                concat_list,
-                "-c",
-                "copy",
-                merged_bg,
-            ],
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list, "-c", "copy", merged_bg],
             check=True,
         )
 
@@ -675,7 +675,7 @@ def build_short_video_hybrid(
                     f"subtitles='{escaped_srt}':force_style="
                     "'FontName=DejaVu Sans,FontSize=15,Bold=1,"
                     "PrimaryColour=&H0000FFFF,OutlineColour=&H80000000,"
-                    "BorderStyle=3,Outline=1,Shadow=0,Alignment=2,MarginV=95'"
+                    "BorderStyle=3,Outline=1,Shadow=0,Alignment=2,MarginV=65'"
                 ),
                 "-c:v",
                 "libx264",
@@ -741,7 +741,6 @@ def send_telegram_video(mp4_path: str, title: str, story_num: int) -> None:
         resp = requests.post(url, data=data, files=files, timeout=120)
         resp.raise_for_status()
 
-
 def main() -> None:
     articles = fetch_articles(hours=24, max_items=12)
     if not articles:
@@ -754,6 +753,9 @@ def main() -> None:
 
     parsed_stories = extract_stories_info(scripts, articles)
     for idx, story in enumerate(parsed_stories, start=1):
+        if not (RENDER_ALL_STORIES or idx == 1):
+            continue
+
         title = story["title"]
         spoken_script = story["script"]
         visual_hint = story["visual"]
@@ -764,23 +766,19 @@ def main() -> None:
         mp4_file = f"/tmp/story_{idx}.mp4"
         try:
             generate_mp3(spoken_script, mp3_file, voice=TTS_VOICE)
-            send_telegram_audio(mp3_file, title=title, story_num=idx)
+            duration = get_audio_duration(mp3_file)
+            create_srt_from_script(spoken_script, duration, srt_file, words_per_chunk=3)
+            build_short_video_hybrid(
+                mp3_path=mp3_file,
+                srt_path=srt_file,
+                out_mp4=mp4_file,
+                article_url=source_url,
+                visual_hint=visual_hint,
+            )
+            send_telegram_video(mp4_file, title=title, story_num=idx)
             time.sleep(0.5)
-
-            if RENDER_ALL_STORIES or idx == 1:
-                duration = get_audio_duration(mp3_file)
-                create_srt_from_script(spoken_script, duration, srt_file, words_per_chunk=3)
-                build_short_video_hybrid(
-                    mp3_path=mp3_file,
-                    srt_path=srt_file,
-                    out_mp4=mp4_file,
-                    article_url=source_url,
-                    visual_hint=visual_hint,
-                )
-                send_telegram_video(mp4_file, title=title, story_num=idx)
-                time.sleep(0.5)
         except Exception as exc:
-            print(f"[WARN] Failed TTS/video/send for Story {idx}: {exc}")
+            print(f"[WARN] Failed video/send for Story {idx}: {exc}")
         finally:
             for fpath in (mp3_file, srt_file, mp4_file):
                 if os.path.exists(fpath):
@@ -789,8 +787,7 @@ def main() -> None:
                     except OSError:
                         pass
 
-    print("Successfully generated scripts, TTS audio, video, and sent to Telegram.")
-
+    print("Successfully generated scripts, videos, and sent to Telegram.")
 
 if __name__ == "__main__":
     main()
