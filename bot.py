@@ -147,7 +147,7 @@ TITLE: <Punchy, curiosity-driven English title under 60 characters, non-clickbai
 SCRIPT:
 <Clean spoken script ready directly for TTS>
 
-VISUAL: <Specific subject & visual match, e.g. "iPhone 18 home screen with AI widgets and app icons">
+VISUAL: <Specific subject & visual match, e.g. "Galaxy S26 screen showing AI widgets and app icons">
 SOURCE: <Source URL>
 
 (Leave one blank line between stories, then output STORY 2 and STORY 3 in the exact same structure.)
@@ -244,6 +244,87 @@ def format_srt_time(seconds: float) -> str:
     m = (total_sec % 3600) // 60
     s = total_sec % 60
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def format_ass_time(seconds: float) -> str:
+    seconds = max(0.0, seconds)
+    cs = int(round((seconds - int(seconds)) * 100))
+    if cs >= 100:
+        seconds += 1.0
+        cs = 0
+    total_sec = int(seconds)
+    h = total_sec // 3600
+    m = (total_sec % 3600) // 60
+    s = total_sec % 60
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def _is_highlight_word(word: str) -> bool:
+    clean = re.sub(r"[^\w$%.-]", "", word)
+    if not clean:
+        return False
+    # Highlight số liệu, tiền tệ, phần trăm hoặc từ viết tắt / từ khóa nổi bật
+    if re.search(r"[\d$%]", clean):
+        return True
+    if clean.isupper() and len(clean) >= 2:
+        return True
+    return clean.lower() in {
+        "ai", "free", "new", "live", "instant", "zero", "unlimited",
+        "private", "privacy", "billion", "million", "faster", "first",
+    }
+
+
+def create_ass_from_script(script_text: str, duration: float, ass_path: str, words_per_chunk: int = 3) -> None:
+    """Tạo file phụ đề ASS có highlight từ khóa/số liệu màu vàng chanh sáng trên nền chữ trắng."""
+    words = script_text.strip().split()
+    if not words:
+        return
+    chunks = [" ".join(words[i : i + words_per_chunk]) for i in range(0, len(words), words_per_chunk)]
+    total_words = len(words)
+    elapsed = 0.0
+
+    # ASS màu dùng định dạng &H00BBGGRR (PrimaryColour trắng &H00FFFFFF, SecondaryColour vàng &H0000FFFF)
+    header = (
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 1080\n"
+        "PlayResY: 1920\n"
+        "WrapStyle: 2\n"
+        "ScaledBorderAndShadow: yes\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+        "Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: Default,DejaVu Sans,54,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,"
+        "-1,0,0,0,100,100,0,0,1,3,1,2,60,60,85,1\n\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+
+    events: list[str] = []
+    for idx, chunk in enumerate(chunks, start=1):
+        chunk_words_list = chunk.split()
+        chunk_words = len(chunk_words_list)
+        seg_dur = duration * (chunk_words / total_words)
+        start_t = elapsed
+        end_t = duration if idx == len(chunks) else elapsed + seg_dur
+        elapsed = end_t
+
+        styled_tokens: list[str] = []
+        for tok in chunk_words_list:
+            safe_tok = tok.replace("{", "(").replace("}", ")")
+            if _is_highlight_word(safe_tok):
+                styled_tokens.append(f"{{\\c&H0000FFFF&}}{safe_tok}{{\\c&H00FFFFFF&}}")
+            else:
+                styled_tokens.append(safe_tok)
+
+        line_txt = " ".join(styled_tokens)
+        events.append(
+            f"Dialogue: 0,{format_ass_time(start_t)},{format_ass_time(end_t)},Default,,0,0,0,,{line_txt}"
+        )
+
+    with open(ass_path, "w", encoding="utf-8") as f:
+        f.write(header + "\n".join(events) + "\n")
 
 
 def create_srt_from_script(script_text: str, duration: float, srt_path: str, words_per_chunk: int = 3) -> None:
@@ -389,8 +470,8 @@ def _load_font(size: int, bold: bool = True):
     return ImageFont.load_default()
 
 
-def fetch_article_images(article_url: str, max_images: int = 2) -> list[str]:
-    """Lấy tối đa max_images ảnh sát nhất từ bài báo gốc (ưu tiên og:image / twitter:image)."""
+def fetch_article_images(article_url: str, max_images: int = 3) -> list[str]:
+    """Lấy ảnh OG/Twitter trước, sau đó cào thêm ảnh thật trong nội dung bài báo."""
     if not article_url or not article_url.startswith("http"):
         return []
     headers = {"User-Agent": "Mozilla/5.0 (compatible; TechNewsBot/1.0)"}
@@ -415,6 +496,24 @@ def fetch_article_images(article_url: str, max_images: int = 2) -> list[str]:
             abs_url = urljoin(article_url, clean_url)
             if abs_url.startswith("http") and abs_url not in candidates:
                 candidates.append(abs_url)
+
+    img_tags = re.findall(r"<img\b[^>]*>", page_html, flags=re.IGNORECASE)
+    skip_tokens = ("avatar", "icon", "logo", "sprite", "emoji", "badge", "pixel", "tracking", "author")
+    for tag in img_tags:
+        src_m = re.search(r'(?:data-src|data-lazy-src|src)=["\']([^"\']+)["\']', tag, flags=re.IGNORECASE)
+        if not src_m:
+            continue
+        raw_src = html.unescape(src_m.group(1)).strip()
+        if not raw_src or raw_src.startswith("data:"):
+            continue
+        abs_url = urljoin(article_url, raw_src)
+        low = abs_url.lower()
+        if any(tok in low for tok in skip_tokens) or low.endswith(".svg"):
+            continue
+        if abs_url.startswith("http") and abs_url not in candidates:
+            candidates.append(abs_url)
+        if len(candidates) >= max_images * 4:
+            break
 
     saved_paths: list[str] = []
     for idx, img_url in enumerate(candidates, start=1):
@@ -483,7 +582,7 @@ def create_headline_card(title_text: str, out_png: str) -> None:
 
 
 def _build_targeted_queries(visual_hint: str, story_title: str) -> list[str]:
-    """Giữ các cụm từ khóa sát nhất với đối tượng/tính năng trong bài (vd: iphone 18, widget, icon)."""
+    """Giữ các cụm từ khóa sát nhất với đối tượng/tính năng trong bài."""
     stop_words = {
         "b-roll", "screenshot", "image", "photo", "video", "showing", "with",
         "from", "that", "this", "artificial", "intelligence", "user", "users",
@@ -492,11 +591,11 @@ def _build_targeted_queries(visual_hint: str, story_title: str) -> list[str]:
     }
 
     combined = f"{visual_hint} {story_title}".lower()
+    model_phrases = re.findall(
+        r"\b(?:iphone|pixel|galaxy|macbook|ipad|android|ios|chatgpt|claude|gemini)\s+[a-z0-9-]+\b",
+        combined,
+    )
 
-    # Bắt cụm model/thiết bị + số đời nếu có (ví dụ: iphone 18, pixel 10, galaxy s26, gpt 5)
-    model_phrases = re.findall(r"\b(?:iphone|pixel|galaxy|macbook|ipad|android|ios|chatgpt|claude|gemini)\s+[a-z0-9-]+\b", combined)
-
-    # Bắt các từ khóa đối tượng/UI cụ thể (widget, icon, app, chip, code, robot/agent...)
     specific_tokens = [
         tok
         for tok in re.findall(r"[a-z0-9]{2,}", f"{visual_hint.lower()} {story_title.lower()}")
@@ -509,7 +608,6 @@ def _build_targeted_queries(visual_hint: str, story_title: str) -> list[str]:
         if p and p not in queries:
             queries.append(p)
 
-    # Cụm sát nhất từ visual_hint (tối đa 3 từ có nghĩa)
     vis_tokens = [
         tok
         for tok in re.findall(r"[a-z0-9]{2,}", visual_hint.lower())
@@ -519,17 +617,14 @@ def _build_targeted_queries(visual_hint: str, story_title: str) -> list[str]:
         q1 = " ".join(vis_tokens[:3])
         if q1 not in queries:
             queries.append(q1)
-    elif len(vis_tokens) == 1:
-        if vis_tokens[0] not in queries:
-            queries.append(vis_tokens[0])
+    elif len(vis_tokens) == 1 and vis_tokens[0] not in queries:
+        queries.append(vis_tokens[0])
 
-    # Cụm 2 từ sát nhất từ story_title
     if len(specific_tokens) >= 2:
         q2 = " ".join(specific_tokens[:2])
         if q2 not in queries:
             queries.append(q2)
 
-    # Nếu nhắc tới widget/icon/app thì thêm đúng cụm đó làm dự phòng gần nhất
     for ui_kw in ("widget", "icon", "app", "smartphone"):
         if ui_kw in combined and ui_kw not in " ".join(queries):
             queries.append(ui_kw)
@@ -539,10 +634,10 @@ def _build_targeted_queries(visual_hint: str, story_title: str) -> list[str]:
 
 def fetch_pixabay_pool(
     query: str,
-    need_count: int = 2,
+    need_count: int = 3,
     story_title: str = "",
 ) -> list[tuple[str, str]]:
-    """Tìm ảnh đúng trọng tâm nhất theo truy vấn cụ thể, chặn đồ ăn/đời sống/thiết bị lệch tông."""
+    """Lấy ảnh sát chủ đề; cho phép Galaxy đời mới, chỉ chặn đời cũ/đồ ăn/đời sống/cyborg."""
     if not PIXABAY_API_KEY or need_count <= 0:
         return []
 
@@ -553,14 +648,14 @@ def fetch_pixabay_pool(
         "concert", "stage", "singer", "music", "party", "wedding",
         "robot", "cyborg", "alien", "fantasy", "cartoon", "anime", "cosplay",
         "coral", "ocean", "underwater", "beach", "bed", "bedroom", "dress",
-        "vintage", "retro", "old", "outdated",
+        "vintage", "retro", "old", "outdated", "note",
         "girl", "woman", "man", "model", "portrait", "selfie",
         "camera", "dslr", "lens", "microphone", "tripod",
     }
 
     search_queries = _build_targeted_queries(query, story_title)
     if not search_queries:
-        return []
+        search_queries = ["smartphone app", "mobile interface"]
 
     results: list[tuple[str, str]] = []
     seen_ids = set()
@@ -571,7 +666,7 @@ def fetch_pixabay_pool(
         try:
             resp = requests.get(
                 "https://pixabay.com/api/",
-                params={"key": PIXABAY_API_KEY, "q": q, "image_type": "photo", "per_page": 12, "safesearch": "true"},
+                params={"key": PIXABAY_API_KEY, "q": q, "image_type": "photo", "per_page": 15, "safesearch": "true"},
                 timeout=15,
             )
             resp.raise_for_status()
@@ -616,7 +711,7 @@ def render_image_segment(
     mode: int = 0,
     card_png: str | None = None,
 ) -> None:
-    """Render phân cảnh 1080x1920 gọn gàng: nền mờ + card tiêu đề + pan/crop mượt, không gắn badge đè hình."""
+    """Render phân cảnh 1080x1920 mượt bằng pan/crop an toàn (tránh rê sát mép)."""
     fps = 25
     d = max(seg_duration, 1.5)
 
@@ -625,25 +720,25 @@ def render_image_segment(
         fg_w, fg_h, pos_x, pos_y = 1000, 920, 40, 345
         fg_chain = (
             "scale=1220:1120:force_original_aspect_ratio=increase,setsar=1,"
-            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})*(t/{d:.2f})':y='(ih-{fg_h})/2',eq=brightness=-0.03[fg]"
+            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})*(0.15+0.70*(t/{d:.2f}))':y='(ih-{fg_h})/2',eq=brightness=-0.03[fg]"
         )
     elif preset_id == 1:
         fg_w, fg_h, pos_x, pos_y = 1000, 960, 40, 330
         fg_chain = (
-            "scale=1120:1220:force_original_aspect_ratio=increase,setsar=1,"
-            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})/2':y='(ih-{fg_h})*(t/{d:.2f})',eq=brightness=-0.03[fg]"
+            "scale=1140:1220:force_original_aspect_ratio=increase,setsar=1,"
+            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})/2':y='(ih-{fg_h})*(0.15+0.70*(t/{d:.2f}))',eq=brightness=-0.03[fg]"
         )
     elif preset_id == 2:
         fg_w, fg_h, pos_x, pos_y = 1000, 900, 40, 355
         fg_chain = (
             "scale=1380:1220:force_original_aspect_ratio=increase,setsar=1,"
-            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})*(1-(t/{d:.2f}))':y='(ih-{fg_h})*0.4',eq=brightness=-0.02[fg]"
+            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})*(0.85-0.70*(t/{d:.2f}))':y='(ih-{fg_h})*0.4',eq=brightness=-0.02[fg]"
         )
     else:
         fg_w, fg_h, pos_x, pos_y = 1000, 920, 40, 345
         fg_chain = (
             "scale=1160:1160:force_original_aspect_ratio=increase,setsar=1,"
-            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})/2':y='(ih-{fg_h})*(1-(t/{d:.2f}))',eq=brightness=-0.03[fg]"
+            f"crop=w={fg_w}:h={fg_h}:x='(iw-{fg_w})/2':y='(ih-{fg_h})*(0.85-0.70*(t/{d:.2f}))',eq=brightness=-0.03[fg]"
         )
 
     bg_chain = (
@@ -717,81 +812,6 @@ def render_image_segment(
     subprocess.run(cmd, check=True)
 
 
-def render_video_segment(
-    clip_path: str,
-    seg_duration: float,
-    out_seg_mp4: str,
-    card_png: str | None = None,
-) -> None:
-    """Chuẩn hóa clip video về khung nội dung thống nhất 1080x1920 + card tiêu đề."""
-    bg_chain = (
-        "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-        "boxblur=28:8,eq=brightness=-0.42[bg];"
-    )
-    fg_chain = (
-        "[0:v]scale=1000:920:force_original_aspect_ratio=increase,crop=1000:920,"
-        "setsar=1,eq=brightness=-0.05,fps=25[fg];"
-    )
-    if card_png and os.path.exists(card_png):
-        filter_complex = (
-            f"{bg_chain}{fg_chain}"
-            f"[1:v]scale=1000:145,setsar=1[card];"
-            f"[bg][card]overlay=40:155:shortest=1[tmp];"
-            f"[tmp][fg]overlay=40:345:shortest=1,format=yuv420p[v]"
-        )
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-stream_loop",
-            "-1",
-            "-i",
-            clip_path,
-            "-loop",
-            "1",
-            "-i",
-            card_png,
-            "-t",
-            f"{seg_duration:.2f}",
-            "-filter_complex",
-            filter_complex,
-            "-map",
-            "[v]",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "23",
-            "-an",
-            out_seg_mp4,
-        ]
-    else:
-        filter_complex = f"{bg_chain}{fg_chain}[bg][fg]overlay=40:345:shortest=1,format=yuv420p[v]"
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-stream_loop",
-            "-1",
-            "-i",
-            clip_path,
-            "-t",
-            f"{seg_duration:.2f}",
-            "-filter_complex",
-            filter_complex,
-            "-map",
-            "[v]",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "23",
-            "-an",
-            out_seg_mp4,
-        ]
-    subprocess.run(cmd, check=True)
-
-
 def build_short_video_hybrid(
     mp3_path: str,
     srt_path: str,
@@ -799,8 +819,9 @@ def build_short_video_hybrid(
     article_url: str = "",
     visual_hint: str = "smartphone widget",
     story_title: str = "AI Tech Update",
+    spoken_script: str = "",
 ) -> None:
-    """Ưu tiên 1-2 ảnh sát nhất từ bài báo + tối đa 1-2 ảnh đúng trọng tâm từ Pixabay; không chèn cảnh lạc đề."""
+    """Dựng video dọc 1080x1920 với ảnh sát nội dung + pan/crop mượt + phụ đề highlight từ khóa/số liệu."""
     duration = get_audio_duration(mp3_path)
     temp_files: list[str] = []
     segment_mp4s: list[str] = []
@@ -811,15 +832,14 @@ def build_short_video_hybrid(
         temp_files.append(card_path)
 
         pool: list[tuple[str, str]] = []
-        article_imgs = fetch_article_images(article_url, max_images=2)
+        article_imgs = fetch_article_images(article_url, max_images=3)
         for p in article_imgs:
             temp_files.append(p)
             pool.append((p, "image"))
 
-        # Chỉ bù tối đa 2 ảnh thật sự khớp từ khóa/thực thể chính của tin
-        need_pb = max(0, 3 - len(pool))
+        need_pb = max(0, 4 - len(pool))
         if need_pb > 0:
-            pb_items = fetch_pixabay_pool(visual_hint, need_count=min(need_pb, 2), story_title=story_title)
+            pb_items = fetch_pixabay_pool(visual_hint, need_count=min(need_pb, 3), story_title=story_title)
             for p, kind in pb_items:
                 temp_files.append(p)
                 pool.append((p, kind))
@@ -830,8 +850,7 @@ def build_short_video_hybrid(
             temp_files.append(fb_path)
             pool.append((fb_path, "image"))
 
-        # Chia nhịp ~5-6s/cảnh dựa trên chính các nguồn sát nội dung đã gom được (tối đa 5 cảnh)
-        num_segments = max(len(pool), min(5, int(round(duration / 5.5))))
+        num_segments = max(len(pool), min(6, int(round(duration / 5.0))))
         seg_dur = duration / num_segments
 
         sources: list[tuple[str, str]] = []
@@ -842,12 +861,9 @@ def build_short_video_hybrid(
             sources.append(chosen)
             last_path = chosen[0]
 
-        for i, (src_path, kind) in enumerate(sources):
+        for i, (src_path, _kind) in enumerate(sources):
             seg_out = f"/tmp/seg_{i}.mp4"
-            if kind == "video":
-                render_video_segment(src_path, seg_dur, seg_out, card_png=card_path)
-            else:
-                render_image_segment(src_path, seg_dur, seg_out, mode=i, card_png=card_path)
+            render_image_segment(src_path, seg_dur, seg_out, mode=i, card_png=card_path)
             segment_mp4s.append(seg_out)
             temp_files.append(seg_out)
 
@@ -864,7 +880,23 @@ def build_short_video_hybrid(
             check=True,
         )
 
-        escaped_srt = srt_path.replace("\\", "/").replace(":", "\\:")
+        # Tạo file .ass highlight từ khóa/số liệu nếu có script, fallback về .srt nếu cần
+        sub_filter = ""
+        if spoken_script.strip():
+            ass_path = out_mp4.replace(".mp4", ".ass")
+            create_ass_from_script(spoken_script, duration, ass_path, words_per_chunk=3)
+            temp_files.append(ass_path)
+            escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
+            sub_filter = f"ass='{escaped_ass}'"
+        else:
+            escaped_srt = srt_path.replace("\\", "/").replace(":", "\\:")
+            sub_filter = (
+                f"subtitles='{escaped_srt}':force_style="
+                "'FontName=DejaVu Sans,FontSize=15,Bold=1,"
+                "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
+                "BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=85'"
+            )
+
         subprocess.run(
             [
                 "ffmpeg",
@@ -876,12 +908,7 @@ def build_short_video_hybrid(
                 "-t",
                 f"{duration:.2f}",
                 "-vf",
-                (
-                    f"subtitles='{escaped_srt}':force_style="
-                    "'FontName=DejaVu Sans,FontSize=15,Bold=1,"
-                    "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
-                    "BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=85'"
-                ),
+                sub_filter,
                 "-c:v",
                 "libx264",
                 "-preset",
@@ -965,6 +992,7 @@ def main() -> None:
                 article_url=source_url,
                 visual_hint=visual_hint,
                 story_title=title,
+                spoken_script=spoken_script,
             )
             send_telegram_video(mp4_file, title=title, story_num=idx)
             time.sleep(0.5)
