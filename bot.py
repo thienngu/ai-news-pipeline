@@ -58,6 +58,8 @@ BAD_VISUAL_TAGS = {
     "poster", "abuse", "hazard", "biohazard", "symbol", "radiation", "nuclear", "warning", "skull", "danger",
     "eye", "eyes", "iris", "pupil", "face", "skin", "blur", "abstract", "pattern",
     "perforated", "mesh", "grid", "architecture", "building", "wall", "walls",
+    "texture", "background", "backdrop", "glass", "plastic", "starburst",
+    "asterisk", "floral", "flower", "pink", "yellow", "neon", "glow",
 }
 
 ENTITY_BRAND_CONFLICTS: dict[str, tuple[str, ...]] = {
@@ -710,7 +712,7 @@ def _is_suspect_image_url(img_url_or_text: str, story_context: str = "") -> bool
         "bible", "book", "handwrit", "paper", "abuse", "biohazard", "radiation",
         "nuclear", "warning", "cartoon", "comic", "meme", "avatar", "logo-only",
         "illustration", "vector", "3d-render", "3d_render", "clipart", "mascot", "robot",
-        "graffiti", "street-art", "poster", "signage",
+        "graffiti", "street-art", "poster", "signage", "bio-hazard", "hazard-symbol",
     )
     if any(tok in low for tok in suspect_tokens):
         return True
@@ -1131,6 +1133,8 @@ def build_short_video_hybrid(
             "software engineer laptop office",
             "server rack data center",
             "coding terminal screen",
+            "minimalist desk laptop coffee",
+            "engineer typing laptop desk",
         ]
         for hint in scene_hints[:4]:
             hint_words = [
@@ -1209,6 +1213,16 @@ def build_short_video_hybrid(
             )
             segment_mp4s.append(seg_out)
             temp_files.append(seg_out)
+
+        # Tránh để ảnh có khả năng là graphic/logo/cảnh báo rơi vào shot cuối (thực hành/takeaway)
+        if len(clean_photos) >= 4 and len(timeline) >= 2:
+            # Ưu tiên giữ ảnh thực tế ở shot cuối cùng
+            last_cand = timeline[-1]
+            if any(k in os.path.basename(last_cand).lower() for k in ("article_img",)):
+                for alt in reversed(clean_photos):
+                    if "article_img" not in os.path.basename(alt).lower():
+                        timeline[-1] = alt
+                        break
 
         concat_list = f"/tmp/concat_list_{run_id}.txt"
         temp_files.append(concat_list)
