@@ -135,7 +135,6 @@ BAD_VISUAL_TAGS.update({
     "abuse", "hazard", "biohazard", "symbol",
 })
 
-
 def generate_scripts_with_gemini(articles: list[dict], max_retries: int = 4) -> str:
     if not GEMINI_API_KEY:
         raise ValueError("Missing GEMINI_API_KEY environment variable.")
@@ -153,7 +152,7 @@ STYLE & CULTURAL RULES FOR VOICEOVER:
   1) Who made the claim/finding and what concrete behavior, incident, or technical/legal move happened.
   2) The company's or key stakeholder's main response, defense, or concrete action.
   Skip vague emotional filler or hype.
-- ENDING (Last sentence): End with a sharp, concrete practical implication or real-world impact on products, developers, or the market as a declarative statement. NEVER end with a rhetorical question, and NEVER use clichés like "It's a stark reminder...", "Only time will tell...", "Can we truly trust...", or "This isn't just about X, it's about Y."
+- ENDING (Last sentence): End with a sharp, concrete practical implication for developers, vendors, or everyday users tied directly to the event. NEVER end with a rhetorical question, and NEVER use clichés or grand sweeping phrases such as "fundamentally reshape", "impacting innovation across the industry", "two tech giants", "It's a stark reminder...", "Only time will tell...", "Can we truly trust...", or "This isn't just about X, it's about Y."
 - Length: 85-105 words per script (~35-45 seconds spoken). Zero emojis, zero symbols, zero parentheses inside the SCRIPT section.
 - Punctuation for natural TTS pacing: Use short sentences, em-dashes (—) for dramatic pauses, and question marks for rhetorical hooks so a neural voice reads with natural emphasis.
 
@@ -1055,7 +1054,7 @@ def build_short_video_hybrid(
     story_title: str = "AI Tech Update",
     spoken_script: str = "",
 ) -> None:
-    """Thuần ảnh sạch từ bài báo/stock + đổi nhịp pan/zoom; không chèn card keypoint."""
+    """Đa dạng ảnh tech sạch, tránh lặp chu trình 0-1-2 đều đặn và đổi góc pan/crop rõ rệt."""
     duration = get_audio_duration(mp3_path)
     temp_files: list[str] = []
     segment_mp4s: list[str] = []
@@ -1066,43 +1065,62 @@ def build_short_video_hybrid(
         temp_files.append(card_path)
 
         photo_pool: list[str] = []
-        for p in fetch_article_images(article_url, max_images=3):
+        for p in fetch_article_images(article_url, max_images=2):
             temp_files.append(p)
             photo_pool.append(p)
 
-        need_stock = max(0, 3 - len(photo_pool))
-        if need_stock > 0:
-            stock_hits = fetch_unsplash_pool(visual_hint, need_count=need_stock, story_title=story_title)
-            if len(stock_hits) < need_stock:
+        # Luôn kéo thêm ảnh stock sạch để tránh pool bị dồn 100% vào logo/chân dung
+        fallback_queries = [
+            visual_hint,
+            "software engineer laptop code screen",
+            "modern office workspace monitor desk",
+        ]
+        for q in fallback_queries:
+            if len(photo_pool) >= 4:
+                break
+            need = 4 - len(photo_pool)
+            stock_hits = fetch_unsplash_pool(q, need_count=need, story_title=story_title)
+            if len(stock_hits) < need:
                 stock_hits.extend(
-                    fetch_pixabay_pool(visual_hint, need_count=need_stock - len(stock_hits), story_title=story_title)
+                    fetch_pixabay_pool(q, need_count=need - len(stock_hits), story_title=story_title)
                 )
-            for p, _kind in stock_hits[:need_stock]:
-                temp_files.append(p)
-                photo_pool.append(p)
+            for p, _kind in stock_hits:
+                if p not in photo_pool:
+                    temp_files.append(p)
+                    photo_pool.append(p)
+                    if len(photo_pool) >= 4:
+                        break
 
-        # Chỉ giữ tối đa 3 ảnh sạch nhất, không dùng card keypoint
-        clean_photos = photo_pool[:3]
+        clean_photos = photo_pool[:4]
         if not clean_photos:
             fb_path = "/tmp/fb_0.jpg"
             create_styled_bg_image(fb_path, 0)
             temp_files.append(fb_path)
             clean_photos.append(fb_path)
 
-        # Chia 6 nhịp để mỗi đoạn ~5-6s, đổi góc crop/pan rõ rệt và tránh lặp 2 đoạn liền kề
-        target_segments = 6 if duration >= 24 else 5
+        # Dùng 5 nhịp cho clip ~30-38s và đảo bước nhảy để không lặp chu trình 0-1-2-0-1-2
+        target_segments = 5 if duration >= 22 else 4
+        n_photos = len(clean_photos)
         timeline: list[str] = []
+        step = 2 if n_photos >= 3 else 1
+        cursor = 0
         for i in range(target_segments):
-            cand = clean_photos[i % len(clean_photos)]
-            if timeline and cand == timeline[-1] and len(clean_photos) > 1:
-                cand = clean_photos[(i + 1) % len(clean_photos)]
+            cand = clean_photos[cursor % n_photos]
+            if timeline and cand == timeline[-1] and n_photos > 1:
+                cursor += 1
+                cand = clean_photos[cursor % n_photos]
             timeline.append(cand)
+            cursor += step
 
         seg_dur = duration / len(timeline)
+        seen_count: dict[str, int] = {}
 
         for i, src_path in enumerate(timeline):
             seg_out = f"/tmp/seg_{i}.mp4"
-            mode_val = i * 3 + (1 if src_path in timeline[:i] else 0)
+            repeat_idx = seen_count.get(src_path, 0)
+            seen_count[src_path] = repeat_idx + 1
+            # Ảnh xuất hiện lần sau đổi hẳn góc/mode để tránh cảm giác lặp tĩnh
+            mode_val = i * 3 + repeat_idx * 4 + 1
             render_image_segment(src_path, seg_dur, seg_out, mode=mode_val, card_png=card_path)
             segment_mp4s.append(seg_out)
             temp_files.append(seg_out)
@@ -1169,7 +1187,6 @@ def build_short_video_hybrid(
                     os.remove(p)
                 except OSError:
                     pass
-
 
 def create_styled_bg_image(out_jpg: str, accent_variant: int = 0) -> None:
     """Tạo ảnh nền tối 1080x1920 dự phòng khi thiếu ảnh/key."""
