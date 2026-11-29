@@ -1119,7 +1119,8 @@ def build_short_video_hybrid(
         card_path = f"/tmp/headline_card_{run_id}.png"
         create_headline_card(story_title, card_path)
         temp_files.append(card_path)
-photo_pool: list[str] = []
+        
+        photo_pool: list[str] = []
         for p in fetch_article_images(article_url, max_images=1, story_context=story_context):
             temp_files.append(p)
             photo_pool.append(p)
