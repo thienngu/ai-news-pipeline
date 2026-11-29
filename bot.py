@@ -991,7 +991,6 @@ def create_styled_bg_image(out_jpg: str, variant: int = 0) -> None:
     img = img.filter(ImageFilter.GaussianBlur(radius=18))
     img.save(out_jpg, "JPEG", quality=90)
 
-
 def render_image_segment(
     src_path: str,
     seg_dur: float,
@@ -1011,20 +1010,24 @@ def render_image_segment(
 
     motion_idx = mode % 4
     if motion_idx == 0:
+        # Lia chậm từ trái sang phải + zoom nhẹ dần vào
         x_expr = f"({max_x})*n/{denom}"
         y_expr = f"{int(max_y * 0.30)}"
         zoom_expr = f"1.00+0.07*n/{denom}"
     elif motion_idx == 1:
+        # Lia chậm từ phải sang trái + zoom nhẹ dần vào
         x_expr = f"({max_x})*(1-n/{denom})"
         y_expr = f"{int(max_y * 0.45)}"
         zoom_expr = f"1.00+0.07*n/{denom}"
     elif motion_idx == 2:
+        # Lia chéo nhẹ từ trên-trái xuống dưới-phải + zoom nhẹ ra
         x_expr = f"({max_x})*n/{denom}"
-        y_expr = f"{int(max_y * (0.25 + 0.25 * n / {denom}))}"
+        y_expr = f"({max_y})*(0.25+0.25*n/{denom})"
         zoom_expr = f"1.05-0.05*n/{denom}"
     else:
+        # Lia chéo ngược từ dưới-phải lên trên-trái + zoom nhẹ vào
         x_expr = f"({max_x})*(1-n/{denom})"
-        y_expr = f"{int(max_y * (0.50 - 0.25 * n / {denom}))}"
+        y_expr = f"({max_y})*(0.50-0.25*n/{denom})"
         zoom_expr = f"1.00+0.06*n/{denom}"
 
     bg_chain = (
