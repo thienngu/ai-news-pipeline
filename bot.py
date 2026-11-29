@@ -128,7 +128,15 @@ def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
 
     return unique_items
 
+# 1. Mở rộng danh sách từ khóa cấm để loại ảnh rác / lạc đề (sách, trang giấy, chữ trang trí...)
+BAD_VISUAL_TAGS.update({
+    "bible", "book", "books", "page", "pages", "handwriting", "writing", "note",
+    "notebook", "paper", "journal", "text", "word", "words", "sign", "wood",
+    "abuse", "hazard", "biohazard", "symbol",
+})
 
+
+# 2. Prompt siết chi tiết sự kiện thực tế + góc nhìn sắc bén cho kênh tech
 def generate_scripts_with_gemini(articles: list[dict], max_retries: int = 4) -> str:
     if not GEMINI_API_KEY:
         raise ValueError("Missing GEMINI_API_KEY environment variable.")
@@ -141,9 +149,9 @@ From the list of articles below, pick the TOP 3 most impactful or intriguing AI 
 
 STYLE & CULTURAL RULES FOR VOICEOVER:
 - Write for the EAR, not the eye: use short, punchy sentences, natural contractions (it's, don't, here's, you're), and active voice.
-- HOOK (First sentence): Start immediately with a surprising number, high-stakes conflict, or direct impact on the viewer. NEVER start with "If you've ever...", "In today's fast-paced world...", or "Listen up!".
-- BODY: Explain why this actually matters (money, privacy, jobs, regulation, or real-world tech shift) using concrete details instead of vague hype.
-- ENDING (Last sentence): End with a sharp takeaway or a debate-sparking question for comments. NEVER use AI clichés like "It's a stark reminder...", "Only time will tell...", or "This isn't just about X, it's about Y."
+- HOOK (First sentence): Start immediately with a concrete fact, surprising number, or sharp conflict. NEVER start with "If you've ever...", "In today's fast-paced world...", "Your AI might be...", or "Listen up!".
+- BODY: Give concrete facts—who is involved, what specific behavior/incident/product change happened, and how the company or market responded. Avoid vague drama or filler.
+- ENDING (Last sentence): End with a sharp practical takeaway or a direct question tied to the specific event. NEVER use clichés like "It's a stark reminder...", "Only time will tell...", "Can we truly trust...", or "This isn't just about X, it's about Y."
 - Length: 85-105 words per script (~35-45 seconds spoken). Zero emojis, zero symbols, zero parentheses inside the SCRIPT section.
 - Punctuation for natural TTS pacing: Use short sentences, em-dashes (—) for dramatic pauses, and question marks for rhetorical hooks so a neural voice reads with natural emphasis.
 
@@ -158,7 +166,7 @@ TITLE: <Punchy, curiosity-driven English title under 60 characters, non-clickbai
 SCRIPT:
 <Clean spoken script ready directly for TTS>
 
-VISUAL: <Specific subject & visual match, e.g. "Galaxy S26 screen showing AI widgets and app icons">
+VISUAL: <Specific clean tech subject, e.g. "Modern laptop showing code editor and AI chat interface">
 SOURCE: <Source URL>
 
 (Leave one blank line between stories, then output STORY 2 and STORY 3 in the exact same structure.)
@@ -170,7 +178,7 @@ Articles:
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
-            "temperature": 0.6,
+            "temperature": 0.55,
             "maxOutputTokens": 4096,
         },
     }
@@ -219,7 +227,6 @@ Articles:
     if last_exc:
         raise last_exc
     raise RuntimeError("Unexpected failure in generate_scripts_with_gemini.")
-
 
 def split_message(text: str, limit: int = 3900) -> list[str]:
     if len(text) <= limit:
@@ -612,59 +619,47 @@ def extract_callout_points(script_text: str, story_title: str, max_cards: int = 
 
     return points[:max_cards]
 
-
 def create_callout_card_image(tag_text: str, body_text: str, out_jpg: str, variant: int = 0) -> None:
-    """Tạo ảnh card điểm nhấn 1200x1100 cho các nhịp xen kẽ."""
+    """Card đồ họa kiểu tối giản (chỉ 1 badge ngắn + 1 cụm chữ gọn, không viền hộp kiểu slide)."""
     w, h = 1200, 1100
     palettes = [
-        ((15, 23, 42), (30, 41, 59), (56, 189, 248), (250, 204, 21)),
-        ((17, 24, 39), (31, 41, 55), (45, 212, 191), (125, 211, 252)),
-        ((20, 18, 38), (35, 31, 64), (129, 140, 248), (250, 204, 21)),
+        ((12, 16, 28), (56, 189, 248), (250, 204, 21)),
+        ((15, 20, 30), (45, 212, 191), (248, 250, 252)),
+        ((18, 16, 30), (167, 139, 250), (250, 204, 21)),
     ]
-    bg_top, box_bg, accent, highlight = palettes[variant % len(palettes)]
+    bg_color, accent, highlight = palettes[variant % len(palettes)]
 
-    img = Image.new("RGB", (w, h), bg_top)
-    grid_color = (255, 255, 255)
-    grid_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    gdraw = ImageDraw.Draw(grid_layer)
-    for gx in range(80, w, 80):
-        gdraw.line([(gx, 0), (gx, h)], fill=(*grid_color, 14), width=1)
-    for gy in range(80, h, 80):
-        gdraw.line([(0, gy), (w, gy)], fill=(*grid_color, 14), width=1)
-    img = Image.alpha_composite(img.convert("RGBA"), grid_layer).convert("RGB")
+    img = Image.new("RGB", (w, h), bg_color)
     draw = ImageDraw.Draw(img)
 
-    box_x0, box_y0, box_x1, box_y1 = 90, 190, w - 90, h - 190
-    draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=28, fill=box_bg, outline=accent, width=3)
-    draw.rounded_rectangle([box_x0, box_y0, box_x0 + 16, box_y1], radius=8, fill=accent)
+    # Vạch nhấn mảnh bên trái thay cho khung box kiểu slide thuyết trình
+    draw.rectangle([110, 360, 122, 740], fill=accent)
 
-    tag_font = _load_font(34, bold=True)
-    tag_clean = tag_text.strip()
+    tag_font = _load_font(30, bold=True)
+    tag_clean = " ".join(tag_text.strip().split()[:3]).upper()
     tb = draw.textbbox((0, 0), tag_clean, font=tag_font)
-    pill_w = min(w - 220, (tb[2] - tb[0]) + 48)
-    pill_x0, pill_y0 = box_x0 + 54, box_y0 + 56
-    draw.rounded_rectangle([pill_x0, pill_y0, pill_x0 + pill_w, pill_y0 + 64], radius=14, fill=accent)
-    draw.text((pill_x0 + 24, pill_y0 + 12), tag_clean, font=tag_font, fill=(15, 23, 42))
+    badge_w = min(520, (tb[2] - tb[0]) + 36)
+    draw.rounded_rectangle([155, 365, 155 + badge_w, 417], radius=10, fill=accent)
+    draw.text((173, 373), tag_clean, font=tag_font, fill=(12, 16, 28))
 
-    body_font = _load_font(60, bold=True)
-    lines = _wrap_text_lines(draw, body_text, body_font, max_w=(box_x1 - box_x0) - 108, max_lines=4)
-    line_h = 82
-    cur_y = pill_y0 + 125
+    body_font = _load_font(64, bold=True)
+    short_words = [w.strip(".,!?;:—") for w in body_text.split() if w.strip(".,!?;:—")]
+    compact_text = " ".join(short_words[:5]) if short_words else body_text[:40]
+    lines = _wrap_text_lines(draw, compact_text, body_font, max_w=880, max_lines=3)
 
+    cur_y = 455
     for line in lines:
-        cur_x = box_x0 + 54
+        cur_x = 155
         for tok in line.split():
             fill_col = highlight if _is_highlight_word(tok) else (248, 250, 252)
             draw.text((cur_x, cur_y), tok, font=body_font, fill=fill_col)
             wb = draw.textbbox((0, 0), tok + " ", font=body_font)
             cur_x += wb[2] - wb[0]
-        cur_y += line_h
+        cur_y += 86
 
     img.save(out_jpg, "JPEG", quality=92)
-
-
 def fetch_article_images(article_url: str, max_images: int = 3) -> list[str]:
-    """Lấy tối đa max_images ảnh sát nhất từ bài báo gốc."""
+    """Lấy tối đa max_images ảnh sát nhất từ bài báo gốc, loại bỏ URL/tỷ lệ nghi vấn."""
     if not article_url or not article_url.startswith("http"):
         return []
     headers = {"User-Agent": "Mozilla/5.0 (compatible; TechNewsBot/1.0)"}
@@ -687,7 +682,7 @@ def fetch_article_images(article_url: str, max_images: int = 3) -> list[str]:
         for m in re.findall(pat, page_html, flags=re.IGNORECASE):
             clean_url = html.unescape(m).strip()
             abs_url = urljoin(article_url, clean_url)
-            if abs_url.startswith("http") and abs_url not in candidates:
+            if abs_url.startswith("http") and abs_url not in candidates and not _is_suspect_image_url(abs_url):
                 candidates.append(abs_url)
 
     saved_paths: list[str] = []
@@ -704,7 +699,7 @@ def fetch_article_images(article_url: str, max_images: int = 3) -> list[str]:
             with Image.open(raw_path) as im:
                 im = im.convert("RGB")
                 w, h = im.size
-                if w < 520 or h < 280:
+                if w < 600 or h < 340:
                     continue
                 im.save(final_path, "JPEG", quality=90)
                 saved_paths.append(final_path)
@@ -715,7 +710,6 @@ def fetch_article_images(article_url: str, max_images: int = 3) -> list[str]:
                 os.remove(raw_path)
 
     return saved_paths
-
 
 def create_headline_card(title_text: str, out_png: str) -> None:
     """Tạo card tiêu đề gọn gàng 1000x145 đặt phía trên khung ảnh chính."""
@@ -1046,11 +1040,11 @@ def build_short_video_hybrid(
     srt_path: str,
     out_mp4: str,
     article_url: str = "",
-    visual_hint: str = "smartphone widget",
+    visual_hint: str = "modern laptop AI interface",
     story_title: str = "AI Tech Update",
     spoken_script: str = "",
 ) -> None:
-    """Ưu tiên nhịp ảnh sát bài + đổi góc pan/zoom; không chèn xen kẽ card keypoint."""
+    """Ưu tiên ảnh sạch từ bài báo/Unsplash/Pixabay; chèn tối đa 1-2 card tối giản làm điểm nhấn/dự phòng."""
     duration = get_audio_duration(mp3_path)
     temp_files: list[str] = []
     segment_mp4s: list[str] = []
@@ -1076,29 +1070,42 @@ def build_short_video_hybrid(
                 temp_files.append(p)
                 photo_pool.append(p)
 
+        # Tạo tối đa 2 card tối giản để làm nhịp đổi visual sạch khi ít ảnh hoặc cần điểm nhấn
+        accent_cards: list[str] = []
+        points = extract_callout_points(spoken_script or story_title, story_title, max_cards=2)
+        for c_idx, (tag_txt, body_txt) in enumerate(points):
+            c_path = f"/tmp/callout_{c_idx}.jpg"
+            create_callout_card_image(tag_txt, body_txt, c_path, variant=c_idx)
+            temp_files.append(c_path)
+            accent_cards.append(c_path)
+
+        if not photo_pool:
+            photo_pool = accent_cards[:] if accent_cards else []
         if not photo_pool:
             fb_path = "/tmp/fb_0.jpg"
             create_styled_bg_image(fb_path, 0)
             temp_files.append(fb_path)
             photo_pool.append(fb_path)
 
-        # Tạo timeline 6 nhịp để mỗi đoạn ~5-6s, đổi góc crop/pan liên tục và tránh lặp 2 đoạn liền kề
+        # Xen nhẹ tối đa 1-2 card tối giản ở giữa để giữ nhịp mà không biến thành slide
+        combined_pool = photo_pool[:]
+        if accent_cards and photo_pool[0] not in accent_cards:
+            combined_pool.append(accent_cards[0])
+            if len(accent_cards) > 1:
+                combined_pool.insert(min(3, len(combined_pool)), accent_cards[1])
+
         target_segments = 6 if duration >= 24 else 5
         timeline: list[str] = []
         for i in range(target_segments):
-            if i < len(photo_pool):
-                cand = photo_pool[i]
-            else:
-                cand = photo_pool[(i + 1) % len(photo_pool)]
-                if timeline and cand == timeline[-1] and len(photo_pool) > 1:
-                    cand = photo_pool[(i + 2) % len(photo_pool)]
+            cand = combined_pool[i % len(combined_pool)]
+            if timeline and cand == timeline[-1] and len(combined_pool) > 1:
+                cand = combined_pool[(i + 1) % len(combined_pool)]
             timeline.append(cand)
 
         seg_dur = duration / len(timeline)
 
         for i, src_path in enumerate(timeline):
             seg_out = f"/tmp/seg_{i}.mp4"
-            # Đổi preset pan/crop mỗi nhịp để ảnh dùng lại vẫn khác góc nhìn
             mode_val = i * 2 + (1 if src_path in timeline[:i] else 0)
             render_image_segment(src_path, seg_dur, seg_out, mode=mode_val, card_png=card_path)
             segment_mp4s.append(seg_out)
@@ -1166,7 +1173,6 @@ def build_short_video_hybrid(
                     os.remove(p)
                 except OSError:
                     pass
-
 
 def create_styled_bg_image(out_jpg: str, accent_variant: int = 0) -> None:
     """Tạo ảnh nền tối 1080x1920 dự phòng khi thiếu ảnh/key."""
