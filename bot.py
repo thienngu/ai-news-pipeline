@@ -1119,38 +1119,40 @@ def build_short_video_hybrid(
         card_path = f"/tmp/headline_card_{run_id}.png"
         create_headline_card(story_title, card_path)
         temp_files.append(card_path)
-
-        photo_pool: list[str] = []
-        for p in fetch_article_images(article_url, max_images=2, story_context=story_context):
+photo_pool: list[str] = []
+        for p in fetch_article_images(article_url, max_images=1, story_context=story_context):
             temp_files.append(p)
             photo_pool.append(p)
 
-        for hint in scene_hints:
-            if len(photo_pool) >= 7:
+        # Kéo tối đa 6 ảnh stock công nghệ thực tế để tránh lặp 2 ảnh qua lại
+        stock_queries = _build_targeted_queries(visual_hint, story_title, story_context=story_context) + [
+            "software engineer code monitor dark room",
+            "laptop keyboard desk workspace minimal",
+            "computer hardware circuit board closeup",
+        ]
+        for q in stock_queries:
+            if len(photo_pool) >= 6:
                 break
-            queries = _build_targeted_queries(hint, story_title, story_context=story_context)
-            for q in queries[:2]:
-                if len(photo_pool) >= 7:
-                    break
-                stock_hits = fetch_unsplash_pool(q, need_count=1, story_context=story_context, run_id=run_id)
-                if not stock_hits:
-                    stock_hits = fetch_pixabay_pool(q, need_count=1, story_context=story_context, run_id=run_id)
-                for p, _kind in stock_hits:
-                    if p not in photo_pool:
-                        temp_files.append(p)
-                        photo_pool.append(p)
+            stock_hits = fetch_unsplash_pool(q, need_count=2, story_context=story_context, run_id=run_id)
+            if not stock_hits:
+                stock_hits = fetch_pixabay_pool(q, need_count=2, story_context=story_context, run_id=run_id)
+            for p, _kind in stock_hits:
+                if p not in photo_pool:
+                    temp_files.append(p)
+                    photo_pool.append(p)
+                    if len(photo_pool) >= 6:
                         break
 
-        clean_photos = photo_pool[:7]
+        clean_photos = photo_pool[:6]
         if not clean_photos:
             fb_path = f"/tmp/fb_0_{run_id}.jpg"
             create_styled_bg_image(fb_path, 0)
             temp_files.append(fb_path)
             clean_photos.append(fb_path)
 
-        # Cắt nhịp nhanh hơn (~3.8-4.5s mỗi shot) để giữ retention và giảm cảm giác tĩnh
-        if duration >= 34:
-            target_segments = 8
+        # ~3.4 - 4.2s mỗi shot để giữ nhịp nhanh trên Shorts/Reels
+        if duration >= 32:
+            target_segments = 9
         elif duration >= 24:
             target_segments = 7
         else:
