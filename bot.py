@@ -56,6 +56,8 @@ BAD_VISUAL_TAGS = {
     "bible", "book", "books", "page", "pages", "handwriting", "writing", "notebook", "paper",
     "journal", "word", "words", "sign", "signage", "wood", "wall", "walls", "graffiti", "street-art",
     "poster", "abuse", "hazard", "biohazard", "symbol", "radiation", "nuclear", "warning", "skull", "danger",
+    "eye", "eyes", "iris", "pupil", "face", "skin", "blur", "abstract", "pattern",
+    "perforated", "mesh", "grid", "architecture", "building", "wall", "walls",
 }
 
 ENTITY_BRAND_CONFLICTS: dict[str, tuple[str, ...]] = {
@@ -789,31 +791,29 @@ def fetch_article_images(article_url: str, max_images: int = 2, story_context: s
             _safe_remove(raw_path)
 
     return saved_paths
-
 def create_headline_card(title_text: str, out_png: str) -> None:
-    """Tạo header tiêu đề gọn gàng 960x105, ngắn gọn để thoáng khung hình."""
-    width, height = 960, 105
+    """Tạo header tiêu đề gọn gàng 960x104, dư padding phải để dễ đọc."""
+    width, height = 960, 104
     card = Image.new("RGBA", (width, height), (15, 23, 42, 215))
     draw = ImageDraw.Draw(card)
     draw.rectangle([0, 0, 10, height], fill=(56, 189, 248, 255))
 
     short_title = re.sub(r"\s+", " ", title_text).strip()
-    if len(short_title) > 38:
-        trimmed = short_title[:38].rsplit(" ", 1)[0].strip(" :?-—")
-        short_title = trimmed or short_title[:36].rstrip() + "..."
+    if len(short_title) > 34:
+        trimmed = short_title[:34].rsplit(" ", 1)[0].strip(" :?-—")
+        short_title = trimmed or short_title[:32].rstrip() + "..."
 
-    font = _load_font(34, bold=True)
-    lines = _wrap_text_lines(draw, short_title, font, max_w=width - 56, max_lines=2)
+    font = _load_font(30, bold=True)
+    lines = _wrap_text_lines(draw, short_title, font, max_w=width - 72, max_lines=2)
 
-    line_height = 40
+    line_height = 36
     total_text_h = len(lines) * line_height
-    y_start = (height - total_text_h) // 2 - 2
+    y_start = (height - total_text_h) // 2 - 1
 
     for idx_line, line in enumerate(lines):
-        draw.text((28, y_start + idx_line * line_height), line, font=font, fill=(248, 250, 252, 255))
+        draw.text((30, y_start + idx_line * line_height), line, font=font, fill=(248, 250, 252, 255))
 
     card.save(out_png, "PNG")
-
 
 def _build_targeted_queries(visual_hint: str, story_title: str, story_context: str = "") -> list[str]:
     """Tạo truy vấn ảnh chụp công nghệ thực tế, đa dạng bối cảnh (laptop, code, workspace, phần cứng)."""
@@ -984,51 +984,44 @@ def render_image_segment(
     card_png: str | None = None,
     show_header: bool = True,
 ) -> None:
-    """Render 1 phân cảnh 1080x1920 với chuyển động pan/zoom đa dạng (dùng biến `n` chuẩn của crop FFmpeg)."""
+    """Render 1 phân cảnh 1080x1920 với chuyển động pan/zoom mượt, không đứng hình."""
     w, h = 1080, 1920
-    scale_w, scale_h = 1520, 2360
-    dx_max = scale_w - w
-    dy_max = scale_h - h
+    # Canvas lớn hơn khung 1080x1920 để lia/zoom thoải mái mà không lộ viền
+    can_w, can_h = 1320, 2240
+    max_x = can_w - w
+    max_y = can_h - h
     frames = max(int(round(seg_dur * 30)), 1)
     denom = max(frames - 1, 1)
 
-    motion_idx = mode % 5
+    motion_idx = mode % 4
     if motion_idx == 0:
-        crop_expr = (
-            f"w={w}+({scale_w}-{w})*(1-0.16*n/{denom}):"
-            f"h={h}+({scale_h}-{h})*(1-0.16*n/{denom}):"
-            f"x=({scale_w}-iw)/2:y=({scale_h}-ih)*0.35"
-        )
+        # Lia chậm từ trái sang phải + zoom nhẹ dần vào
+        x_expr = f"({max_x})*n/{denom}"
+        y_expr = f"{int(max_y * 0.35)}"
+        zoom_expr = f"1.00+0.08*n/{denom}"
     elif motion_idx == 1:
-        crop_expr = (
-            f"w={w}+180:h={h}+240:"
-            f"x={dx_max - 180}*n/{denom}:"
-            f"y={int(dy_max * 0.35)}"
-        )
+        # Lia chậm từ phải sang trái + zoom nhẹ dần vào
+        x_expr = f"({max_x})*(1-n/{denom})"
+        y_expr = f"{int(max_y * 0.45)}"
+        zoom_expr = f"1.00+0.08*n/{denom}"
     elif motion_idx == 2:
-        crop_expr = (
-            f"w={w}+({scale_w}-{w})*(0.84+0.16*n/{denom}):"
-            f"h={h}+({scale_h}-{h})*(0.84+0.16*n/{denom}):"
-            f"x=({scale_w}-iw)/2:y=({scale_h}-ih)*0.42"
-        )
-    elif motion_idx == 3:
-        crop_expr = (
-            f"w={w}+180:h={h}+240:"
-            f"x=({dx_max - 180})*(1-n/{denom}):"
-            f"y={int(dy_max * 0.45)}"
-        )
+        # Lia chéo nhẹ từ trên-trái xuống dưới-phải
+        x_expr = f"({max_x})*n/{denom}"
+        y_expr = f"({max_y})*n/{denom}"
+        zoom_expr = f"1.06-0.06*n/{denom}"
     else:
-        crop_expr = (
-            f"w={w}+150:h={h}+200:"
-            f"x=({dx_max - 150})*n/{denom}:"
-            f"y=({dy_max - 200})*(1-n/{denom})"
-        )
+        # Lia chéo ngược từ dưới-phải lên trên-trái
+        x_expr = f"({max_x})*(1-n/{denom})"
+        y_expr = f"({max_y})*(1-n/{denom})"
+        zoom_expr = f"1.00+0.07*n/{denom}"
 
     bg_chain = (
         f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,"
         f"crop={w}:{h},boxblur=24:4[bg];"
-        f"[0:v]scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
-        f"crop={crop_expr},scale={w}:{h}:flags=lanczos[fg];"
+        f"[0:v]scale={can_w}:{can_h}:force_original_aspect_ratio=increase,"
+        f"crop={w}:{h}:x='{x_expr}':y='{y_expr}',"
+        f"scale='iw*({zoom_expr})':'ih*({zoom_expr})':eval=frame:flags=lanczos,"
+        f"crop={w}:{h}:x='(iw-{w})/2':y='(ih-{h})/2'[fg];"
         f"[bg][fg]overlay=(W-w)/2:(H-h)/2:shortest=1"
     )
 
@@ -1128,19 +1121,16 @@ def build_short_video_hybrid(
         ctx_tokens = set(re.findall(r"[a-z0-9-]+", story_context.lower()))
         is_controversial = bool(ctx_tokens & controversial_kw)
 
-        photo_pool: list[str] = []
-        if not is_controversial:
-            for p in fetch_article_images(article_url, max_images=1, story_context=story_context):
-                temp_files.append(p)
-                photo_pool.append(p)
+       photo_pool: list[str] = []
 
-        short_clean_queries = [
-            "laptop coding",
-            "computer monitor",
-            "software developer",
-            "keyboard desk",
-            "modern office",
-            "server hardware",
+        # Ưu tiên ảnh thực tế gắn với coding / laptop / workspace / màn hình / hạ tầng
+        dev_visual_queries = [
+            "laptop code editor screen",
+            "developer desk monitor coding",
+            "computer keyboard workspace",
+            "software engineer laptop office",
+            "server rack data center",
+            "coding terminal screen",
         ]
         for hint in scene_hints[:4]:
             hint_words = [
@@ -1148,15 +1138,23 @@ def build_short_video_hybrid(
                 if w not in BAD_VISUAL_TAGS and w not in {"show", "showing", "with", "from", "the", "and"}
             ]
             if len(hint_words) >= 2:
-                short_clean_queries.insert(0, " ".join(hint_words[:2]))
+                dev_visual_queries.insert(0, " ".join(hint_words[:2]))
 
-        for q in short_clean_queries:
+        for q in dev_visual_queries:
             if len(photo_pool) >= 6:
                 break
             stock_hits = fetch_unsplash_pool(q, need_count=1, story_context=story_context, run_id=run_id)
             if not stock_hits:
                 stock_hits = fetch_pixabay_pool(q, need_count=1, story_context=story_context, run_id=run_id)
             for p, _kind in stock_hits:
+                if p not in photo_pool:
+                    temp_files.append(p)
+                    photo_pool.append(p)
+                    break
+
+        # Nếu vẫn chưa đủ 5 ảnh, lấy thêm tối đa 1 ảnh từ bài báo (đã qua lọc)
+        if len(photo_pool) < 5:
+            for p in fetch_article_images(article_url, max_images=1, story_context=story_context):
                 if p not in photo_pool:
                     temp_files.append(p)
                     photo_pool.append(p)
@@ -1171,8 +1169,13 @@ def build_short_video_hybrid(
 
         print(f"[INFO] Photo pool ({len(clean_photos)}): {[os.path.basename(x) for x in clean_photos]}")
 
-        # Khoảng 4 - 4.8s/shot để nhịp vừa đủ cuốn mà không giật cục
-        target_segments = 8 if duration >= 34 else 7
+        # Nhịp ~3.5 - 4.2s mỗi shot để clip ~35-40s có 9-10 shot chuyển động liên tục
+        if duration >= 36:
+            target_segments = 10
+        elif duration >= 28:
+            target_segments = 8
+        else:
+            target_segments = 7
         n_photos = len(clean_photos)
         timeline: list[str] = []
 
