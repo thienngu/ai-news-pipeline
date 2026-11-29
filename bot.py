@@ -790,20 +790,22 @@ def fetch_article_images(article_url: str, max_images: int = 2, story_context: s
 
     return saved_paths
 
-
 def create_headline_card(title_text: str, out_png: str) -> None:
-    """Tạo header tiêu đề gọn gàng 960x110 đặt ở 2 shot đầu."""
-    width, height = 960, 110
+    """Tạo header tiêu đề gọn gàng 960x105, ngắn gọn để thoáng khung hình."""
+    width, height = 960, 105
     card = Image.new("RGBA", (width, height), (15, 23, 42, 215))
     draw = ImageDraw.Draw(card)
     draw.rectangle([0, 0, 10, height], fill=(56, 189, 248, 255))
 
-    font = _load_font(33, bold=True)
-    lines = _wrap_text_lines(draw, title_text, font, max_w=width - 52, max_lines=2)
-    if lines and len(lines[-1]) > 54:
-        lines[-1] = lines[-1][:51].rstrip() + "..."
+    short_title = re.sub(r"\s+", " ", title_text).strip()
+    if len(short_title) > 38:
+        trimmed = short_title[:38].rsplit(" ", 1)[0].strip(" :?-—")
+        short_title = trimmed or short_title[:36].rstrip() + "..."
 
-    line_height = 38
+    font = _load_font(34, bold=True)
+    lines = _wrap_text_lines(draw, short_title, font, max_w=width - 56, max_lines=2)
+
+    line_height = 40
     total_text_h = len(lines) * line_height
     y_start = (height - total_text_h) // 2 - 2
 
@@ -1119,44 +1121,41 @@ def build_short_video_hybrid(
         card_path = f"/tmp/headline_card_{run_id}.png"
         create_headline_card(story_title, card_path)
         temp_files.append(card_path)
+        controversial_kw = {
+            "sabotage", "threat", "warning", "backlash", "accuse", "accused",
+            "controversy", "lawsuit", "ban", "risk", "danger", "attack",
+        }
+        ctx_tokens = set(re.findall(r"[a-z0-9-]+", story_context.lower()))
+        is_controversial = bool(ctx_tokens & controversial_kw)
+
         photo_pool: list[str] = []
+        if not is_controversial:
+            for p in fetch_article_images(article_url, max_images=1, story_context=story_context):
+                temp_files.append(p)
+                photo_pool.append(p)
 
-        # Lấy tối đa 1 ảnh bài báo chỉ khi đã qua lọc chặt; ưu tiên stock clean-tech sắc nét
-        for p in fetch_article_images(article_url, max_images=1, story_context=story_context):
-            temp_files.append(p)
-            photo_pool.append(p)
-
-        # Kéo ảnh theo từng VISUAL_1..VISUAL_4 để bám sát 4 chặng câu chuyện
-        for hint in scene_hints[:4]:
-            if len(photo_pool) >= 6:
-                break
-            for q in _build_targeted_queries(hint, story_title, story_context=story_context)[:2]:
-                stock_hits = fetch_unsplash_pool(q, need_count=1, story_context=story_context, run_id=run_id)
-                if not stock_hits:
-                    stock_hits = fetch_pixabay_pool(q, need_count=1, story_context=story_context, run_id=run_id)
-                added = False
-                for p, _kind in stock_hits:
-                    if p not in photo_pool:
-                        temp_files.append(p)
-                        photo_pool.append(p)
-                        added = True
-                        break
-                if added:
-                    break
-
-        # Bổ sung thêm các cảnh clean-tech sáng rõ, sắc nét để đủ >= 5 ảnh tránh lặp 3 ảnh
-        extra_clean_queries = [
-            "laptop screen code editor close up sharp",
-            "developer desk monitor programming workspace",
-            "modern office computer workstation screen",
-            "computer hardware circuit board macro",
+        short_clean_queries = [
+            "laptop coding",
+            "computer monitor",
+            "software developer",
+            "keyboard desk",
+            "modern office",
+            "server hardware",
         ]
-        for eq in extra_clean_queries:
+        for hint in scene_hints[:4]:
+            hint_words = [
+                w for w in re.findall(r"[a-z0-9]+", hint.lower())
+                if w not in BAD_VISUAL_TAGS and w not in {"show", "showing", "with", "from", "the", "and"}
+            ]
+            if len(hint_words) >= 2:
+                short_clean_queries.insert(0, " ".join(hint_words[:2]))
+
+        for q in short_clean_queries:
             if len(photo_pool) >= 6:
                 break
-            stock_hits = fetch_unsplash_pool(eq, need_count=1, story_context=story_context, run_id=run_id)
+            stock_hits = fetch_unsplash_pool(q, need_count=1, story_context=story_context, run_id=run_id)
             if not stock_hits:
-                stock_hits = fetch_pixabay_pool(eq, need_count=1, story_context=story_context, run_id=run_id)
+                stock_hits = fetch_pixabay_pool(q, need_count=1, story_context=story_context, run_id=run_id)
             for p, _kind in stock_hits:
                 if p not in photo_pool:
                     temp_files.append(p)
