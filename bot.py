@@ -1181,8 +1181,7 @@ def build_short_video_hybrid(
             if timeline and cand == timeline[-1] and n_photos > 1:
                 cand = clean_photos[(idx_seg + 1) % n_photos]
             timeline.append(cand)
-            cursor += step
-
+            
         seg_dur = duration / len(timeline)
         seen_count: dict[str, int] = {}
 
