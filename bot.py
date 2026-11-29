@@ -1119,14 +1119,14 @@ def build_short_video_hybrid(
         card_path = f"/tmp/headline_card_{run_id}.png"
         create_headline_card(story_title, card_path)
         temp_files.append(card_path)
-        
         photo_pool: list[str] = []
-        # Lấy tối đa 1 ảnh từ bài báo (đã qua bộ lọc brand & từ khóa cấm)
+
+        # Lấy tối đa 1 ảnh bài báo chỉ khi đã qua lọc chặt; ưu tiên stock clean-tech sắc nét
         for p in fetch_article_images(article_url, max_images=1, story_context=story_context):
             temp_files.append(p)
             photo_pool.append(p)
 
-        # Mỗi VISUAL_1..VISUAL_4 ưu tiên kéo 1 ảnh riêng để bám sát 4 chặng mạch chuyện
+        # Kéo ảnh theo từng VISUAL_1..VISUAL_4 để bám sát 4 chặng câu chuyện
         for hint in scene_hints[:4]:
             if len(photo_pool) >= 6:
                 break
@@ -1144,19 +1144,19 @@ def build_short_video_hybrid(
                 if added:
                     break
 
-        # Nếu vẫn thiếu ảnh để đủ độ đa dạng, bổ sung thêm pool dự phòng sạch
-        fallback_clean_queries = [
-            "software developer coding laptop screen",
-            "modern office desk monitor workspace",
-            "mechanical keyboard developer setup",
-            "code editor terminal screen close up",
+        # Bổ sung thêm các cảnh clean-tech sáng rõ, sắc nét để đủ >= 5 ảnh tránh lặp 3 ảnh
+        extra_clean_queries = [
+            "laptop screen code editor close up sharp",
+            "developer desk monitor programming workspace",
+            "modern office computer workstation screen",
+            "computer hardware circuit board macro",
         ]
-        for fq in fallback_clean_queries:
-            if len(photo_pool) >= 5:
+        for eq in extra_clean_queries:
+            if len(photo_pool) >= 6:
                 break
-            stock_hits = fetch_unsplash_pool(fq, need_count=1, story_context=story_context, run_id=run_id)
+            stock_hits = fetch_unsplash_pool(eq, need_count=1, story_context=story_context, run_id=run_id)
             if not stock_hits:
-                stock_hits = fetch_pixabay_pool(fq, need_count=1, story_context=story_context, run_id=run_id)
+                stock_hits = fetch_pixabay_pool(eq, need_count=1, story_context=story_context, run_id=run_id)
             for p, _kind in stock_hits:
                 if p not in photo_pool:
                     temp_files.append(p)
@@ -1172,16 +1172,22 @@ def build_short_video_hybrid(
 
         print(f"[INFO] Photo pool ({len(clean_photos)}): {[os.path.basename(x) for x in clean_photos]}")
 
-        target_segments = 8 if duration >= 32 else 7
+        # Khoảng 4 - 4.8s/shot để nhịp vừa đủ cuốn mà không giật cục
+        target_segments = 8 if duration >= 34 else 7
         n_photos = len(clean_photos)
         timeline: list[str] = []
+
+        # Tráo thứ tự nhẹ theo từng lượt để tránh lặp y hệt chu kỳ 0-1-2-0-1-2
+        order_base = list(range(n_photos))
         for idx_seg in range(target_segments):
-            # Ưu tiên duyệt lần lượt qua các ảnh khác nhau để tránh lặp 2 ảnh sát nhau
-            cand = clean_photos[idx_seg % n_photos]
+            cycle_idx = idx_seg // n_photos
+            pos_in_cycle = idx_seg % n_photos
+            shifted_idx = (pos_in_cycle + cycle_idx * 2) % n_photos
+            cand = clean_photos[order_base[shifted_idx]]
             if timeline and cand == timeline[-1] and n_photos > 1:
-                cand = clean_photos[(idx_seg + 1) % n_photos]
+                cand = clean_photos[(shifted_idx + 1) % n_photos]
             timeline.append(cand)
-            
+
         seg_dur = duration / len(timeline)
         seen_count: dict[str, int] = {}
 
