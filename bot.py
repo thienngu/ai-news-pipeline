@@ -658,6 +658,16 @@ def create_callout_card_image(tag_text: str, body_text: str, out_jpg: str, varia
         cur_y += 86
 
     img.save(out_jpg, "JPEG", quality=92)
+
+# 3. Card đồ họa tối giản (ít giống slide) + lọc URL ảnh lạc đề + nhịp đổi cảnh mượt hơn
+def _is_suspect_image_url(img_url: str) -> bool:
+    low = img_url.lower()
+    suspect_tokens = (
+        "bible", "book", "handwrit", "paper", "abuse", "biohazard",
+        "cartoon", "comic", "meme", "avatar", "logo-only",
+    )
+    return any(tok in low for tok in suspect_tokens)
+
 def fetch_article_images(article_url: str, max_images: int = 3) -> list[str]:
     """Lấy tối đa max_images ảnh sát nhất từ bài báo gốc, loại bỏ URL/tỷ lệ nghi vấn."""
     if not article_url or not article_url.startswith("http"):
