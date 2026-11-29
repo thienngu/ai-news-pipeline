@@ -1121,28 +1121,47 @@ def build_short_video_hybrid(
         temp_files.append(card_path)
         
         photo_pool: list[str] = []
+        # Lấy tối đa 1 ảnh từ bài báo (đã qua bộ lọc brand & từ khóa cấm)
         for p in fetch_article_images(article_url, max_images=1, story_context=story_context):
             temp_files.append(p)
             photo_pool.append(p)
 
-        # Kéo tối đa 6 ảnh stock công nghệ thực tế để tránh lặp 2 ảnh qua lại
-        stock_queries = _build_targeted_queries(visual_hint, story_title, story_context=story_context) + [
-            "software engineer code monitor dark room",
-            "laptop keyboard desk workspace minimal",
-            "computer hardware circuit board closeup",
-        ]
-        for q in stock_queries:
+        # Mỗi VISUAL_1..VISUAL_4 ưu tiên kéo 1 ảnh riêng để bám sát 4 chặng mạch chuyện
+        for hint in scene_hints[:4]:
             if len(photo_pool) >= 6:
                 break
-            stock_hits = fetch_unsplash_pool(q, need_count=2, story_context=story_context, run_id=run_id)
+            for q in _build_targeted_queries(hint, story_title, story_context=story_context)[:2]:
+                stock_hits = fetch_unsplash_pool(q, need_count=1, story_context=story_context, run_id=run_id)
+                if not stock_hits:
+                    stock_hits = fetch_pixabay_pool(q, need_count=1, story_context=story_context, run_id=run_id)
+                added = False
+                for p, _kind in stock_hits:
+                    if p not in photo_pool:
+                        temp_files.append(p)
+                        photo_pool.append(p)
+                        added = True
+                        break
+                if added:
+                    break
+
+        # Nếu vẫn thiếu ảnh để đủ độ đa dạng, bổ sung thêm pool dự phòng sạch
+        fallback_clean_queries = [
+            "software developer coding laptop screen",
+            "modern office desk monitor workspace",
+            "mechanical keyboard developer setup",
+            "code editor terminal screen close up",
+        ]
+        for fq in fallback_clean_queries:
+            if len(photo_pool) >= 5:
+                break
+            stock_hits = fetch_unsplash_pool(fq, need_count=1, story_context=story_context, run_id=run_id)
             if not stock_hits:
-                stock_hits = fetch_pixabay_pool(q, need_count=2, story_context=story_context, run_id=run_id)
+                stock_hits = fetch_pixabay_pool(fq, need_count=1, story_context=story_context, run_id=run_id)
             for p, _kind in stock_hits:
                 if p not in photo_pool:
                     temp_files.append(p)
                     photo_pool.append(p)
-                    if len(photo_pool) >= 6:
-                        break
+                    break
 
         clean_photos = photo_pool[:6]
         if not clean_photos:
@@ -1151,23 +1170,16 @@ def build_short_video_hybrid(
             temp_files.append(fb_path)
             clean_photos.append(fb_path)
 
-        # ~3.4 - 4.2s mỗi shot để giữ nhịp nhanh trên Shorts/Reels
-        if duration >= 32:
-            target_segments = 9
-        elif duration >= 24:
-            target_segments = 7
-        else:
-            target_segments = 6
+        print(f"[INFO] Photo pool ({len(clean_photos)}): {[os.path.basename(x) for x in clean_photos]}")
 
+        target_segments = 8 if duration >= 32 else 7
         n_photos = len(clean_photos)
         timeline: list[str] = []
-        step = 2 if n_photos >= 3 else 1
-        cursor = 0
-        for _i in range(target_segments):
-            cand = clean_photos[cursor % n_photos]
+        for idx_seg in range(target_segments):
+            # Ưu tiên duyệt lần lượt qua các ảnh khác nhau để tránh lặp 2 ảnh sát nhau
+            cand = clean_photos[idx_seg % n_photos]
             if timeline and cand == timeline[-1] and n_photos > 1:
-                cursor += 1
-                cand = clean_photos[cursor % n_photos]
+                cand = clean_photos[(idx_seg + 1) % n_photos]
             timeline.append(cand)
             cursor += step
 
