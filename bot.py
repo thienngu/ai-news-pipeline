@@ -54,8 +54,8 @@ BAD_VISUAL_TAGS = {
     "battery", "charging", "charger", "cable", "navigation", "button", "buttons", "keypad",
     "girl", "woman", "man", "model", "portrait", "selfie", "camera", "dslr", "lens", "microphone", "tripod",
     "bible", "book", "books", "page", "pages", "handwriting", "writing", "notebook", "paper",
-    "journal", "word", "words", "sign", "wood", "abuse", "hazard", "biohazard", "symbol",
-    "radiation", "nuclear", "warning", "skull", "danger",
+    "journal", "word", "words", "sign", "signage", "wood", "wall", "walls", "graffiti", "street-art",
+    "poster", "abuse", "hazard", "biohazard", "symbol", "radiation", "nuclear", "warning", "skull", "danger",
 }
 
 ENTITY_BRAND_CONFLICTS: dict[str, tuple[str, ...]] = {
@@ -708,6 +708,7 @@ def _is_suspect_image_url(img_url_or_text: str, story_context: str = "") -> bool
         "bible", "book", "handwrit", "paper", "abuse", "biohazard", "radiation",
         "nuclear", "warning", "cartoon", "comic", "meme", "avatar", "logo-only",
         "illustration", "vector", "3d-render", "3d_render", "clipart", "mascot", "robot",
+        "graffiti", "street-art", "poster", "signage",
     )
     if any(tok in low for tok in suspect_tokens):
         return True
@@ -813,7 +814,7 @@ def create_headline_card(title_text: str, out_png: str) -> None:
 
 
 def _build_targeted_queries(visual_hint: str, story_title: str, story_context: str = "") -> list[str]:
-    """Tạo truy vấn ảnh chụp công nghệ thực tế (giữ screen/code/monitor/workspace, loại bỏ brand đối thủ & 3D/mascot)."""
+    """Tạo truy vấn ảnh chụp công nghệ thực tế, đa dạng bối cảnh (laptop, code, workspace, phần cứng)."""
     ctx_low = f"{visual_hint} {story_title} {story_context}".lower()
     blocked_brands: set[str] = set()
     for entity, forbidden_list in ENTITY_BRAND_CONFLICTS.items():
@@ -824,7 +825,7 @@ def _build_targeted_queries(visual_hint: str, story_title: str, story_context: s
         "b-roll", "screenshot", "image", "photo", "video", "showing", "with",
         "from", "that", "this", "artificial", "intelligence", "user", "users",
         "thing", "things", "news", "update", "story", "article",
-        "view", "feature", "features", "new", "ai",
+        "view", "feature", "features", "new", "ai", "not",
         "claude", "anthropic", "chatgpt", "openai", "gemini",
     }
 
@@ -843,6 +844,7 @@ def _build_targeted_queries(visual_hint: str, story_title: str, story_context: s
     queries.extend([
         "software developer programming laptop code screen",
         "modern computer monitor workspace desk",
+        "mechanical keyboard typing desk setup",
         "data center server hardware network",
     ])
 
@@ -1101,7 +1103,7 @@ def build_short_video_hybrid(
     spoken_script: str = "",
     word_timings: list[tuple[float, float, str]] | None = None,
 ) -> None:
-    """Visual theo từng nhịp chuyện, cắt ~4.5s/shot, phụ đề sync WordBoundary + BGM nhỏ."""
+    """Visual theo từng nhịp chuyện, cắt ~3.8-4.5s/shot, đổi góc rõ khi lặp + phụ đề WordBoundary + BGM nhỏ."""
     out_dir = os.path.dirname(out_mp4)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
@@ -1124,11 +1126,11 @@ def build_short_video_hybrid(
             photo_pool.append(p)
 
         for hint in scene_hints:
-            if len(photo_pool) >= 6:
+            if len(photo_pool) >= 7:
                 break
             queries = _build_targeted_queries(hint, story_title, story_context=story_context)
             for q in queries[:2]:
-                if len(photo_pool) >= 6:
+                if len(photo_pool) >= 7:
                     break
                 stock_hits = fetch_unsplash_pool(q, need_count=1, story_context=story_context, run_id=run_id)
                 if not stock_hits:
@@ -1139,14 +1141,21 @@ def build_short_video_hybrid(
                         photo_pool.append(p)
                         break
 
-        clean_photos = photo_pool[:6]
+        clean_photos = photo_pool[:7]
         if not clean_photos:
             fb_path = f"/tmp/fb_0_{run_id}.jpg"
             create_styled_bg_image(fb_path, 0)
             temp_files.append(fb_path)
             clean_photos.append(fb_path)
 
-        target_segments = 7 if duration >= 32 else 6
+        # Cắt nhịp nhanh hơn (~3.8-4.5s mỗi shot) để giữ retention và giảm cảm giác tĩnh
+        if duration >= 34:
+            target_segments = 8
+        elif duration >= 24:
+            target_segments = 7
+        else:
+            target_segments = 6
+
         n_photos = len(clean_photos)
         timeline: list[str] = []
         step = 2 if n_photos >= 3 else 1
@@ -1166,7 +1175,8 @@ def build_short_video_hybrid(
             seg_out = f"/tmp/seg_{run_id}_{i}.mp4"
             repeat_idx = seen_count.get(src_path, 0)
             seen_count[src_path] = repeat_idx + 1
-            mode_val = i * 2 + repeat_idx + 1
+            # Khi ảnh lặp lại, nhảy mode chênh hẳn (2 hoặc 3 bước) để đổi hẳn hướng zoom/lia
+            mode_val = (i + repeat_idx * 2 + 1) % 5
             render_image_segment(
                 src_path,
                 seg_dur,
