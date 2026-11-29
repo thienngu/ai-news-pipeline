@@ -914,37 +914,37 @@ def render_image_segment(
     if motion_idx == 0:
         # Zoom in chậm về trung tâm-trên
         crop_expr = (
-            f"w={w}+({scale_w}-{w})*(1-0.16*on/{denom}):"
-            f"h={h}+({scale_h}-{h})*(1-0.16*on/{denom}):"
+            f"w={w}+({scale_w}-{w})*(1-0.16*n/{denom}):"
+            f"h={h}+({scale_h}-{h})*(1-0.16*n/{denom}):"
             f"x=({scale_w}-iw)/2:y=({scale_h}-ih)*0.35"
         )
     elif motion_idx == 1:
         # Lia ngang từ trái sang phải có zoom nhẹ
         crop_expr = (
             f"w={w}+180:h={h}+240:"
-            f"x={dx_max - 180}*on/{denom}:"
+            f"x={dx_max - 180}*n/{denom}:"
             f"y={int(dy_max * 0.35)}"
         )
     elif motion_idx == 2:
         # Zoom out từ cận cảnh ra toàn khung
         crop_expr = (
-            f"w={w}+({scale_w}-{w})*(0.84+0.16*on/{denom}):"
-            f"h={h}+({scale_h}-{h})*(0.84+0.16*on/{denom}):"
+            f"w={w}+({scale_w}-{w})*(0.84+0.16*n/{denom}):"
+            f"h={h}+({scale_h}-{h})*(0.84+0.16*n/{denom}):"
             f"x=({scale_w}-iw)/2:y=({scale_h}-ih)*0.42"
         )
     elif motion_idx == 3:
         # Lia ngang từ phải sang trái
         crop_expr = (
             f"w={w}+180:h={h}+240:"
-            f"x=({dx_max - 180})*(1-on/{denom}):"
+            f"x=({dx_max - 180})*(1-n/{denom}):"
             f"y={int(dy_max * 0.45)}"
         )
     else:
         # Pan chéo nhẹ tăng nhịp động
         crop_expr = (
             f"w={w}+150:h={h}+200:"
-            f"x=({dx_max - 150})*on/{denom}:"
-            f"y=({dy_max - 200})*(1-on/{denom})"
+            f"x=({dx_max - 150})*n/{denom}:"
+            f"y=({dy_max - 200})*(1-n/{denom})"
         )
 
     bg_chain = (
