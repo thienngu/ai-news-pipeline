@@ -1042,7 +1042,7 @@ def build_short_video_hybrid(
     story_title: str = "AI Tech Update",
     spoken_script: str = "",
 ) -> None:
-    """Xen kẽ card điểm nhấn giữa các ảnh sát nội dung để clip ~35s có 6-7 nhịp đổi hình."""
+    """Ưu tiên nhịp ảnh sát bài + đổi góc pan/zoom; không chèn xen kẽ card keypoint."""
     duration = get_audio_duration(mp3_path)
     temp_files: list[str] = []
     segment_mp4s: list[str] = []
@@ -1074,46 +1074,24 @@ def build_short_video_hybrid(
             temp_files.append(fb_path)
             photo_pool.append(fb_path)
 
-        callout_pool: list[str] = []
-        points = extract_callout_points(spoken_script or story_title, story_title, max_cards=3)
-        for c_idx, (tag_txt, body_txt) in enumerate(points):
-            c_path = f"/tmp/callout_{c_idx}.jpg"
-            create_callout_card_image(tag_txt, body_txt, c_path, variant=c_idx)
-            temp_files.append(c_path)
-            callout_pool.append(c_path)
-
+        # Tạo timeline 6 nhịp để mỗi đoạn ~5-6s, đổi góc crop/pan liên tục và tránh lặp 2 đoạn liền kề
+        target_segments = 6 if duration >= 24 else 5
         timeline: list[str] = []
-        p_i = 0
-        c_i = 0
-        while len(timeline) < 7:
-            if p_i < len(photo_pool):
-                timeline.append(photo_pool[p_i])
-                p_i += 1
-            elif len(photo_pool) > 1 and (not timeline or timeline[-1] != photo_pool[len(timeline) % len(photo_pool)]):
-                timeline.append(photo_pool[len(timeline) % len(photo_pool)])
-
-            if len(timeline) >= 7:
-                break
-
-            if c_i < len(callout_pool):
-                timeline.append(callout_pool[c_i])
-                c_i += 1
-            elif len(timeline) < 6 and len(photo_pool) == 1:
-                timeline.append(photo_pool[0])
+        for i in range(target_segments):
+            if i < len(photo_pool):
+                cand = photo_pool[i]
             else:
-                break
-
-        while len(timeline) < 5:
-            next_item = callout_pool[len(timeline) % len(callout_pool)] if callout_pool else photo_pool[0]
-            if timeline and next_item == timeline[-1] and len(photo_pool) > 1:
-                next_item = photo_pool[len(timeline) % len(photo_pool)]
-            timeline.append(next_item)
+                cand = photo_pool[(i + 1) % len(photo_pool)]
+                if timeline and cand == timeline[-1] and len(photo_pool) > 1:
+                    cand = photo_pool[(i + 2) % len(photo_pool)]
+            timeline.append(cand)
 
         seg_dur = duration / len(timeline)
 
         for i, src_path in enumerate(timeline):
             seg_out = f"/tmp/seg_{i}.mp4"
-            mode_val = i + (2 if src_path in timeline[:i] else 0)
+            # Đổi preset pan/crop mỗi nhịp để ảnh dùng lại vẫn khác góc nhìn
+            mode_val = i * 2 + (1 if src_path in timeline[:i] else 0)
             render_image_segment(src_path, seg_dur, seg_out, mode=mode_val, card_png=card_path)
             segment_mp4s.append(seg_out)
             temp_files.append(seg_out)
