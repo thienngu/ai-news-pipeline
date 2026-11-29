@@ -310,83 +310,75 @@ def _is_highlight_word(word: str) -> bool:
         "private", "privacy", "billion", "million", "faster", "first",
     }
 
+def _word_weight(word: str) -> float:
+    w = 1.0
+    if re.search(r"[.!?]$", word):
+        w += 1.35
+    elif re.search(r"[,;:]$", word):
+        w += 0.55
+    if word == "—" or word.endswith("—"):
+        w += 0.65
+    return w
 
-def create_ass_from_script(script_text: str, duration: float, ass_path: str, words_per_chunk: int = 3) -> None:
-    """Tạo file phụ đề ASS có highlight từ khóa/số liệu màu vàng sáng trên nền chữ trắng."""
+
+def _build_timed_chunks(script_text: str, duration: float, words_per_chunk: int = 3) -> list[tuple[float, float, list[str]]]:
     words = script_text.strip().split()
     if not words:
-        return
-    chunks = [" ".join(words[i : i + words_per_chunk]) for i in range(0, len(words), words_per_chunk)]
-    total_words = len(words)
+        return []
+
+    raw_chunks = [words[i : i + words_per_chunk] for i in range(0, len(words), words_per_chunk)]
+    chunk_weights = [sum(_word_weight(w) for w in ch) for ch in raw_chunks]
+    total_weight = sum(chunk_weights) or float(len(words))
+
+    timed: list[tuple[float, float, list[str]]] = []
     elapsed = 0.0
+    for idx, (ch_words, ch_w) in enumerate(zip(raw_chunks, chunk_weights), start=1):
+        seg_dur = duration * (ch_w / total_weight)
+        start_t = elapsed
+        end_t = duration if idx == len(raw_chunks) else elapsed + seg_dur
+        elapsed = end_t
+        timed.append((start_t, end_t, ch_words))
+    return timed
+
+
+def create_ass_from_script(script_text: str, duration: float, ass_path: str, words_per_chunk: int = 3) -> None:
+    timed_chunks = _build_timed_chunks(script_text, duration, words_per_chunk=words_per_chunk)
+    if not timed_chunks:
+        return
 
     header = (
-        "[Script Info]\n"
-        "ScriptType: v4.00+\n"
-        "PlayResX: 1080\n"
-        "PlayResY: 1920\n"
-        "WrapStyle: 2\n"
-        "ScaledBorderAndShadow: yes\n\n"
-        "[V4+ Styles]\n"
-        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
+        "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
         "Style: Default,DejaVu Sans,54,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,"
         "-1,0,0,0,100,100,0,0,1,3,1,2,60,60,85,1\n\n"
-        "[Events]\n"
-        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
-
-    events: list[str] = []
-    for idx, chunk in enumerate(chunks, start=1):
-        chunk_words_list = chunk.split()
-        chunk_words = len(chunk_words_list)
-        seg_dur = duration * (chunk_words / total_words)
-        start_t = elapsed
-        end_t = duration if idx == len(chunks) else elapsed + seg_dur
-        elapsed = end_t
-
-        styled_tokens: list[str] = []
-        for tok in chunk_words_list:
-            safe_tok = tok.replace("{", "(").replace("}", ")")
-            if _is_highlight_word(safe_tok):
-                styled_tokens.append(f"{{\\c&H0000FFFF&}}{safe_tok}{{\\c&H00FFFFFF&}}")
-            else:
-                styled_tokens.append(safe_tok)
-
-        line_txt = " ".join(styled_tokens)
-        events.append(
-            f"Dialogue: 0,{format_ass_time(start_t)},{format_ass_time(end_t)},Default,,0,0,0,,{line_txt}"
-        )
+    events = []
+    for start_t, end_t, c_words in timed_chunks:
+        tokens = [
+            f"{{\\c&H0000FFFF&}}{tok.replace('{', '(').replace('}', ')')}{{\\c&H00FFFFFF&}}"
+            if is_highlight_word(tok)
+            else tok.replace("{", "(").replace("}", ")")
+            for tok in c_words
+        ]
+        events.append(f"Dialogue: 0,{_format_ass_time(start_t)},{_format_ass_time(end_t)},Default,,0,0,0,,{' '.join(tokens)}")
 
     with open(ass_path, "w", encoding="utf-8") as f:
         f.write(header + "\n".join(events) + "\n")
 
 
 def create_srt_from_script(script_text: str, duration: float, srt_path: str, words_per_chunk: int = 3) -> None:
-    words = script_text.strip().split()
-    if not words:
+    timed_chunks = _build_timed_chunks(script_text, duration, words_per_chunk=words_per_chunk)
+    if not timed_chunks:
         return
-    chunks = [" ".join(words[i : i + words_per_chunk]) for i in range(0, len(words), words_per_chunk)]
-    total_words = len(words)
-    elapsed = 0.0
+
     lines = []
-
-    for idx, chunk in enumerate(chunks, start=1):
-        chunk_words = len(chunk.split())
-        seg_dur = duration * (chunk_words / total_words)
-        start_t = elapsed
-        end_t = duration if idx == len(chunks) else elapsed + seg_dur
-        elapsed = end_t
-
-        lines.append(str(idx))
-        lines.append(f"{format_srt_time(start_t)} --> {format_srt_time(end_t)}")
-        lines.append(chunk)
-        lines.append("")
-
+    for idx, (start_t, end_t, c_words) in enumerate(timed_chunks, start=1):
+        lines.extend([str(idx), f"{_format_srt_time(start_t)} --> {_format_srt_time(end_t)}", " ".join(c_words), ""])
     with open(srt_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
-
 
 def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict]:
     results = []
