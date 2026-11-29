@@ -135,6 +135,103 @@ BAD_VISUAL_TAGS.update({
     "abuse", "hazard", "biohazard", "symbol",
 })
 
+import glob
+import random
+
+
+def pick_bgm_file(bgm_dir: str = "assets/bgm") -> str | None:
+    """Chọn ngẫu nhiên 1 file nhạc nền trong thư mục (nếu có)."""
+    if not os.path.isdir(bgm_dir):
+        return None
+    candidates = []
+    for ext in ("*.mp3", "*.wav", "*.m4a", "*.ogg"):
+        candidates.extend(glob.glob(os.path.join(bgm_dir, ext)))
+    candidates = sorted(set(candidates))
+    if not candidates:
+        return None
+    return random.choice(candidates)
+
+
+def build_ffmpeg_mux_cmd(
+    merged_bg: str,
+    mp3_path: str,
+    sub_filter: str,
+    duration: float,
+    out_mp4: str,
+    bgm_path: str | None = None,
+    bgm_volume: float = 0.06,
+) -> list[str]:
+    """Tạo lệnh FFmpeg ghép video + phụ đề + voiceover (+ nhạc nền nhỏ nếu có)."""
+    fade_start = max(0.0, duration - 1.5)
+
+    if bgm_path and os.path.exists(bgm_path):
+        filter_complex = (
+            f"[1:a]volume=1.0,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[voice];"
+            f"[2:a]volume={bgm_volume},afade=t=out:st={fade_start:.2f}:d=1.5,"
+            f"aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[bgm];"
+            f"[voice][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+        )
+        return [
+            "ffmpeg",
+            "-y",
+            "-i",
+            merged_bg,
+            "-i",
+            mp3_path,
+            "-stream_loop",
+            "-1",
+            "-i",
+            bgm_path,
+            "-t",
+            f"{duration:.2f}",
+            "-vf",
+            sub_filter,
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "0:v",
+            "-map",
+            "[aout]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-shortest",
+            out_mp4,
+        ]
+
+    # Trường hợp không tìm thấy file nhạc nền: giữ nguyên voiceover
+    return [
+        "ffmpeg",
+        "-y",
+        "-i",
+        merged_bg,
+        "-i",
+        mp3_path,
+        "-t",
+        f"{duration:.2f}",
+        "-vf",
+        sub_filter,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-shortest",
+        out_mp4,
+    ]
+
 def generate_scripts_with_gemini(articles: list[dict], max_retries: int = 4) -> str:
     if not GEMINI_API_KEY:
         raise ValueError("Missing GEMINI_API_KEY environment variable.")
@@ -1152,34 +1249,20 @@ def build_short_video_hybrid(
                 "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
                 "BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=85'"
             )
+        bgm_file = pick_bgm_file("assets/bgm")
+        if bgm_file:
+            print(f"[INFO] Mixing BGM: {os.path.basename(bgm_file)}")
 
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-y",
-                "-i",
-                merged_bg,
-                "-i",
-                mp3_path,
-                "-t",
-                f"{duration:.2f}",
-                "-vf",
-                sub_filter,
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "23",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "128k",
-                "-shortest",
-                out_mp4,
-            ],
-            check=True,
+        mux_cmd = build_ffmpeg_mux_cmd(
+            merged_bg=merged_bg,
+            mp3_path=mp3_path,
+            sub_filter=sub_filter,
+            duration=duration,
+            out_mp4=out_mp4,
+            bgm_path=bgm_file,
+            bgm_volume=0.06,  # chỉnh 0.04 - 0.08 tùy độ to của file nhạc
         )
+        subprocess.run(mux_cmd, check=True)
     finally:
         for p in temp_files:
             if os.path.exists(p):
