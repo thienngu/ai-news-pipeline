@@ -19,6 +19,7 @@ TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "").strip()
+UNSPLASH_ACCESS_KEY = os.environ.get("UNSPLASH_ACCESS_KEY", "").strip()
 
 TTS_VOICE = os.environ.get("TTS_VOICE", "en-US-GuyNeural").strip()
 TTS_RATE = os.environ.get("TTS_RATE", "+5%").strip()
@@ -36,6 +37,17 @@ GEMINI_ENDPOINT = (
     "https://generativelanguage.googleapis.com/v1beta/models/"
     "gemini-2.5-flash:generateContent"
 )
+
+BAD_VISUAL_TAGS = {
+    "food", "sushi", "roll", "rolls", "meal", "restaurant", "dining", "drink", "coffee", "tea",
+    "table", "dish", "plate", "eat", "eating", "fruit", "vegetable", "cake", "pizza", "burger",
+    "noodle", "salad", "concert", "stage", "singer", "music", "party", "wedding", "robot", "cyborg",
+    "alien", "fantasy", "cartoon", "anime", "cosplay", "coral", "ocean", "underwater", "beach",
+    "bed", "bedroom", "dress", "space", "star", "stars", "nebula", "cosmos", "night", "sky",
+    "vintage", "retro", "old", "outdated", "note", "note9", "note20", "iphonex",
+    "battery", "charging", "charger", "cable", "navigation", "button", "buttons", "keypad",
+    "girl", "woman", "man", "model", "portrait", "selfie", "camera", "dslr", "lens", "microphone", "tripod",
+}
 
 
 def parse_published_dt(entry):
@@ -770,28 +782,97 @@ def _build_targeted_queries(visual_hint: str, story_title: str) -> list[str]:
     return queries[:3]
 
 
+def fetch_unsplash_pool(
+    query: str,
+    need_count: int = 3,
+    story_title: str = "",
+) -> list[tuple[str, str]]:
+    """Lấy ảnh hiện đại từ Unsplash API."""
+    if not UNSPLASH_ACCESS_KEY or need_count <= 0:
+        return []
+
+    headers = {"Authorization": f"Client-ID {UNSPLASH_ACCESS_KEY}"}
+    search_queries = _build_targeted_queries(query, story_title) or ["smartphone app", "modern technology"]
+
+    results: list[tuple[str, str]] = []
+    seen_ids: set[str] = set()
+
+    for q in search_queries:
+        if len(results) >= need_count:
+            break
+        try:
+            resp = requests.get(
+                "https://api.unsplash.com/search/photos",
+                headers=headers,
+                params={"query": q, "per_page": 10, "content_filter": "high"},
+                timeout=15,
+            )
+            resp.raise_for_status()
+            items = resp.json().get("results") or []
+            random.shuffle(items)
+
+            for item in items:
+                pid = str(item.get("id") or "")
+                if not pid or pid in seen_ids:
+                    continue
+
+                raw_tags = [
+                    str(t.get("title") or "")
+                    for t in (item.get("tags") or [])
+                    if isinstance(t, dict)
+                ]
+                alt_desc = str(item.get("alt_description") or item.get("description") or "")
+                tag_tokens = set(re.findall(r"[a-z0-9]+", f"{' '.join(raw_tags)} {alt_desc}".lower()))
+                if tag_tokens & BAD_VISUAL_TAGS:
+                    continue
+
+                img_url = (item.get("urls") or {}).get("regular") or (item.get("urls") or {}).get("full")
+                if not img_url:
+                    continue
+
+                raw_img = f"/tmp/us_raw_{pid}.jpg"
+                out_jpg = f"/tmp/us_img_{pid}.jpg"
+                dl = requests.get(img_url, timeout=20)
+                dl.raise_for_status()
+                with open(raw_img, "wb") as f:
+                    f.write(dl.content)
+
+                with Image.open(raw_img) as im:
+                    im = im.convert("RGB")
+                    w, h = im.size
+                    if w < 520 or h < 280:
+                        continue
+                    im.save(out_jpg, "JPEG", quality=90)
+
+                if os.path.exists(raw_img):
+                    os.remove(raw_img)
+
+                seen_ids.add(pid)
+                results.append((out_jpg, "image"))
+
+                dl_loc = (item.get("links") or {}).get("download_location")
+                if dl_loc:
+                    try:
+                        requests.get(dl_loc, headers=headers, timeout=10)
+                    except Exception:
+                        pass
+
+                if len(results) >= need_count:
+                    break
+        except Exception as exc:
+            print(f"[WARN] Unsplash image fetch failed ({q}): {exc}")
+
+    return results
+
+
 def fetch_pixabay_pool(
     query: str,
     need_count: int = 3,
     story_title: str = "",
 ) -> list[tuple[str, str]]:
-    """Lấy ảnh sát chủ đề; cho phép Galaxy đời mới, chặn đời cũ/đồ ăn/đời sống/cyborg/vũ trụ."""
+    """Lấy ảnh dự phòng từ Pixabay; chặn đời cũ/đồ ăn/đời sống/cyborg/vũ trụ."""
     if not PIXABAY_API_KEY or need_count <= 0:
         return []
-
-    bad_tags = {
-        "food", "sushi", "roll", "rolls", "meal", "restaurant", "dining",
-        "drink", "coffee", "tea", "table", "dish", "plate", "eat", "eating",
-        "fruit", "vegetable", "cake", "pizza", "burger", "noodle", "salad",
-        "concert", "stage", "singer", "music", "party", "wedding",
-        "robot", "cyborg", "alien", "fantasy", "cartoon", "anime", "cosplay",
-        "coral", "ocean", "underwater", "beach", "bed", "bedroom", "dress",
-        "space", "star", "stars", "nebula", "cosmos", "night", "sky",
-        "vintage", "retro", "old", "outdated", "note", "note9", "note20", "iphonex",
-        "battery", "charging", "charger", "cable", "navigation", "button", "buttons", "keypad",
-        "girl", "woman", "man", "model", "portrait", "selfie",
-        "camera", "dslr", "lens", "microphone", "tripod",
-    }
 
     search_queries = _build_targeted_queries(query, story_title)
     if not search_queries:
@@ -816,7 +897,7 @@ def fetch_pixabay_pool(
                 img_id = hit.get("id")
                 tags = (hit.get("tags") or "").lower()
                 tag_tokens = set(re.findall(r"[a-z0-9]+", tags))
-                if img_id in seen_ids or (tag_tokens & bad_tags):
+                if img_id in seen_ids or (tag_tokens & BAD_VISUAL_TAGS):
                     continue
                 img_url = hit.get("largeImageURL") or hit.get("webformatURL")
                 if img_url:
@@ -976,9 +1057,14 @@ def build_short_video_hybrid(
             temp_files.append(p)
             photo_pool.append(p)
 
-        need_pb = max(0, 3 - len(photo_pool))
-        if need_pb > 0:
-            for p, _kind in fetch_pixabay_pool(visual_hint, need_count=need_pb, story_title=story_title):
+        need_stock = max(0, 3 - len(photo_pool))
+        if need_stock > 0:
+            stock_hits = fetch_unsplash_pool(visual_hint, need_count=need_stock, story_title=story_title)
+            if len(stock_hits) < need_stock:
+                stock_hits.extend(
+                    fetch_pixabay_pool(visual_hint, need_count=need_stock - len(stock_hits), story_title=story_title)
+                )
+            for p, _kind in stock_hits:
                 temp_files.append(p)
                 photo_pool.append(p)
 
