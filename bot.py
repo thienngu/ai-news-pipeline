@@ -23,7 +23,7 @@ PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "").strip()
 UNSPLASH_ACCESS_KEY = os.environ.get("UNSPLASH_ACCESS_KEY", "").strip()
 
 TTS_VOICE = os.environ.get("TTS_VOICE", "en-US-GuyNeural").strip()
-TTS_RATE = os.environ.get("TTS_RATE", "+6%").strip()
+TTS_RATE = os.environ.get("TTS_RATE", "+5%").strip()
 TTS_PITCH = os.environ.get("TTS_PITCH", "+0Hz").strip()
 RENDER_ALL_STORIES = os.environ.get("RENDER_ALL_STORIES", "false").strip().lower() == "true"
 
@@ -42,15 +42,19 @@ GEMINI_ENDPOINT = (
 BAD_VISUAL_TAGS = {
     "food", "sushi", "roll", "rolls", "meal", "restaurant", "dining", "drink", "coffee", "tea",
     "table", "dish", "plate", "eat", "eating", "fruit", "vegetable", "cake", "pizza", "burger",
-    "noodle", "salad", "concert", "stage", "singer", "music", "party", "wedding", "robot", "cyborg",
-    "alien", "fantasy", "cartoon", "anime", "cosplay", "coral", "ocean", "underwater", "beach",
-    "bed", "bedroom", "dress", "space", "star", "stars", "nebula", "cosmos", "night", "sky",
+    "noodle", "salad", "concert", "stage", "singer", "music", "party", "wedding",
+    "robot", "robots", "cyborg", "android-toy", "mascot", "character", "characters",
+    "alien", "fantasy", "cartoon", "cartoons", "anime", "cosplay", "comic", "comics",
+    "illustration", "illustrations", "3d", "render", "rendering", "cgi", "vector", "clipart",
+    "icon", "icons", "graphic", "graphics", "avatar", "avatars", "meme", "memes",
+    "coral", "ocean", "underwater", "beach", "bed", "bedroom", "dress",
+    "space", "star", "stars", "nebula", "cosmos", "night", "sky",
     "vintage", "retro", "old", "outdated", "note", "note9", "note20", "iphonex",
     "battery", "charging", "charger", "cable", "navigation", "button", "buttons", "keypad",
     "girl", "woman", "man", "model", "portrait", "selfie", "camera", "dslr", "lens", "microphone", "tripod",
     "bible", "book", "books", "page", "pages", "handwriting", "writing", "notebook", "paper",
     "journal", "text", "word", "words", "sign", "wood", "abuse", "hazard", "biohazard", "symbol",
-    "radiation", "nuclear", "warning",
+    "radiation", "nuclear", "warning", "skull", "danger",
 }
 
 ENTITY_BRAND_CONFLICTS: dict[str, tuple[str, ...]] = {
@@ -247,14 +251,14 @@ From the list of articles below, pick the TOP 3 most impactful or intriguing AI 
 
 STYLE & CULTURAL RULES FOR VOICEOVER:
 - Write for the EAR, not the eye: short spoken sentences, natural contractions (it's, don't, here's, you're), active voice, and conversational rhythm.
-- HOOK (First 1-2 sentences, ~3 seconds): Start immediately with a concrete human/dev situation, sharp tension, or real conflict—never a stiff press-release summary. NEVER start with "If you've ever...", "In today's fast-paced world...", "Your AI might be...", "X is under fire...", or "Listen up!".
+- HOOK (First 1-2 sentences, ~3 seconds): Start immediately with a concrete user/dev pain point, real conflict, or surprising action—never a stiff press-release summary. NEVER start with "If you've ever...", "In today's fast-paced world...", "Your AI might be...", "X is under fire...", or "Listen up!".
 - BODY: Give 1-2 concrete event details:
-  1) Who made the claim or what happened in practice.
-  2) The company's or stakeholder's concrete response or action.
+  1) Who made the claim or what specific behavior happened.
+  2) The company's or stakeholder's concrete response, fix, or policy move.
   Skip vague hype or dry news-anchor filler.
-- ENDING (Last sentence): End with a concrete, practical takeaway for everyday users, builders, or teams—how it affects real workflows or what to watch out for next. NEVER end with a rhetorical question, and NEVER use clichés or grand sweeping phrases such as "fundamentally reshape", "impacting innovation across the industry", "balance safety with practical utility", "two tech giants", "It's a stark reminder...", "Only time will tell...", "Can we truly trust...", or "This isn't just about X, it's about Y."
-- Length: 85-105 words per script (~35-45 seconds spoken). Zero emojis, zero symbols, zero parentheses inside the SCRIPT section.
-- Punctuation for natural TTS pacing: Use short sentences, em-dashes (—) for quick pauses, and exclamation/question marks sparingly for natural emphasis.
+- ENDING (Last sentence): End with ONE concrete, actionable takeaway or specific workflow consequence for developers or users (e.g., when to switch models, how to adjust prompts/settings, or what changes in daily use). NEVER end with a rhetorical question, and NEVER use vague macro summaries or clichés such as "impacting how you integrate", "balance safety with practical utility", "fundamentally reshape", "impacting innovation across the industry", "two tech giants", "It's a stark reminder...", "Only time will tell...", "Can we truly trust...", or "This isn't just about X, it's about Y."
+- Length: 85-105 words per script (~35-42 seconds spoken). Zero emojis, zero symbols, zero parentheses inside the SCRIPT section.
+- Punctuation for natural TTS pacing: Use short sentences, commas for brief breaths, and em-dashes (—) sparingly.
 
 STRICT FORMATTING RULES:
 - Do NOT include any intro or outro conversational text.
@@ -267,7 +271,7 @@ TITLE: <Punchy, curiosity-driven English title under 55 characters, non-clickbai
 SCRIPT:
 <Clean spoken script ready directly for TTS>
 
-VISUAL: <Specific clean tech subject matching the exact brand/tool, e.g. "Laptop screen showing code editor and terminal">
+VISUAL: <Real-world photography subject matching the exact brand/tool, e.g. "Close-up of developer coding on laptop screen in dark studio">
 SOURCE: <Source URL>
 
 (Leave one blank line between stories, then output STORY 2 and STORY 3 in the exact same structure.)
@@ -415,30 +419,25 @@ def _is_highlight_word(word: str) -> bool:
     }
 
 
-def _word_weight(word: str) -> float:
-    w = 1.0
-    if re.search(r"[.!?]$", word):
-        w += 1.35
-    elif re.search(r"[,;:]$", word):
-        w += 0.55
-    if word == "—" or word.endswith("—"):
-        w += 0.65
-    return w
-
-
 def _build_timed_chunks(script_text: str, duration: float, words_per_chunk: int = 3) -> list[tuple[float, float, list[str]]]:
+    """Chia thời gian tuyến tính theo số ký tự phát âm (fallback khi không có word boundary)."""
     words = script_text.strip().split()
     if not words:
         return []
 
     raw_chunks = [words[i : i + words_per_chunk] for i in range(0, len(words), words_per_chunk)]
-    chunk_weights = [sum(_word_weight(w) for w in ch) for ch in raw_chunks]
-    total_weight = sum(chunk_weights) or float(len(words))
+    # Dùng độ dài chữ + nghỉ cực nhẹ ở dấu chấm cuối câu để không dồn trễ về cuối video
+    weights = []
+    for ch in raw_chunks:
+        char_len = sum(max(len(re.sub(r"[^\w]", "", w)), 2) for w in ch)
+        pause_bonus = 2.0 if re.search(r"[.!?]$", ch[-1]) else 0.0
+        weights.append(char_len + pause_bonus)
 
+    total_w = sum(weights) or float(len(raw_chunks))
     timed: list[tuple[float, float, list[str]]] = []
     elapsed = 0.0
-    for idx, (ch_words, ch_w) in enumerate(zip(raw_chunks, chunk_weights), start=1):
-        seg_dur = duration * (ch_w / total_weight)
+    for idx, (ch_words, w) in enumerate(zip(raw_chunks, weights), start=1):
+        seg_dur = duration * (w / total_w)
         start_t = elapsed
         end_t = duration if idx == len(raw_chunks) else elapsed + seg_dur
         elapsed = end_t
@@ -446,19 +445,17 @@ def _build_timed_chunks(script_text: str, duration: float, words_per_chunk: int 
     return timed
 
 
-def create_ass_from_script(script_text: str, duration: float, ass_path: str, words_per_chunk: int = 3) -> None:
-    timed_chunks = _build_timed_chunks(script_text, duration, words_per_chunk=words_per_chunk)
+def _write_ass_from_timed_chunks(timed_chunks: list[tuple[float, float, list[str]]], ass_path: str) -> None:
     if not timed_chunks:
         return
-
-    # MarginV=135 giữ phụ đề nằm gọn trong vùng an toàn của Shorts/Reels (tránh nút & mô tả đáy)
+    # MarginV=150 giữ phụ đề nằm cao hơn thanh mô tả & nút bấm của YouTube Shorts / Reels
     header = (
         "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
         "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
         "Style: Default,DejaVu Sans,52,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,"
-        "-1,0,0,0,100,100,0,0,1,3,2,2,70,70,135,1\n\n"
+        "-1,0,0,0,100,100,0,0,1,3,2,2,70,70,150,1\n\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     events = []
@@ -473,6 +470,32 @@ def create_ass_from_script(script_text: str, duration: float, ass_path: str, wor
 
     with open(ass_path, "w", encoding="utf-8") as f:
         f.write(header + "\n".join(events) + "\n")
+
+
+def create_ass_from_script(
+    script_text: str,
+    duration: float,
+    ass_path: str,
+    words_per_chunk: int = 3,
+    word_timings: list[tuple[float, float, str]] | None = None,
+) -> None:
+    if word_timings:
+        timed_chunks: list[tuple[float, float, list[str]]] = []
+        for i in range(0, len(word_timings), words_per_chunk):
+            group = word_timings[i : i + words_per_chunk]
+            start_t = group[0][0]
+            end_t = group[-1][1]
+            if i + words_per_chunk < len(word_timings):
+                next_start = word_timings[i + words_per_chunk][0]
+                end_t = max(end_t, min(next_start, end_t + 0.12))
+            else:
+                end_t = max(end_t, min(duration, end_t + 0.25))
+            timed_chunks.append((start_t, end_t, [g[2] for g in group]))
+        _write_ass_from_timed_chunks(timed_chunks, ass_path)
+        return
+
+    timed_chunks = _build_timed_chunks(script_text, duration, words_per_chunk=words_per_chunk)
+    _write_ass_from_timed_chunks(timed_chunks, ass_path)
 
 
 def create_srt_from_script(script_text: str, duration: float, srt_path: str, words_per_chunk: int = 3) -> None:
@@ -569,7 +592,8 @@ async def _synth_mp3_async(
     voice: str = TTS_VOICE,
     rate: str = TTS_RATE,
     pitch: str = TTS_PITCH,
-) -> None:
+) -> list[tuple[float, float, str]]:
+    """Tổng hợp giọng nói MP3 và thu thập mốc thời gian từng từ (WordBoundary) để sync phụ đề tuyệt đối."""
     natural_text = prepare_text_for_tts(text)
     communicate = edge_tts.Communicate(
         text=natural_text,
@@ -577,11 +601,24 @@ async def _synth_mp3_async(
         rate=rate,
         pitch=pitch,
     )
-    await communicate.save(output_path)
+    word_timings: list[tuple[float, float, str]] = []
+    with open(output_path, "wb") as audio_file:
+        async for chunk in communicate.stream():
+            ctype = chunk.get("type")
+            if ctype == "audio":
+                audio_file.write(chunk["data"])
+            elif ctype == "WordBoundary":
+                # edge-tts trả offset & duration theo đơn vị 100-nanosecond ticks (1e7 ticks = 1s)
+                start_s = float(chunk.get("offset", 0)) / 10_000_000.0
+                dur_s = float(chunk.get("duration", 0)) / 10_000_000.0
+                word_txt = str(chunk.get("text", "")).strip()
+                if word_txt:
+                    word_timings.append((start_s, start_s + max(dur_s, 0.05), word_txt))
+    return word_timings
 
 
-def generate_mp3(text: str, output_path: str, voice: str = TTS_VOICE) -> None:
-    asyncio.run(_synth_mp3_async(text, output_path, voice))
+def generate_mp3(text: str, output_path: str, voice: str = TTS_VOICE) -> list[tuple[float, float, str]]:
+    return asyncio.run(_synth_mp3_async(text, output_path, voice))
 
 
 def _load_font(size: int, bold: bool = True):
@@ -628,16 +665,16 @@ def _wrap_text_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, max
     return lines
 
 
-def _is_suspect_image_url(img_url: str, story_context: str = "") -> bool:
-    low = img_url.lower()
+def _is_suspect_image_url(img_url_or_text: str, story_context: str = "") -> bool:
+    low = (img_url_or_text or "").lower()
     suspect_tokens = (
         "bible", "book", "handwrit", "paper", "abuse", "biohazard", "radiation",
         "nuclear", "warning", "cartoon", "comic", "meme", "avatar", "logo-only",
+        "illustration", "vector", "3d-render", "3d_render", "clipart", "mascot", "robot",
     )
     if any(tok in low for tok in suspect_tokens):
         return True
 
-    # Chặn lệch thương hiệu: ví dụ tin về Claude/Anthropic mà URL ảnh chứa chatgpt/openai/gemini
     ctx_low = story_context.lower()
     for entity, forbidden_list in ENTITY_BRAND_CONFLICTS.items():
         if re.search(rf"\b{re.escape(entity)}\b", ctx_low):
@@ -699,9 +736,8 @@ def fetch_article_images(article_url: str, max_images: int = 2, story_context: s
                 w, h = im.size
                 if w < 640 or h < 360:
                     continue
-                # Bỏ ảnh quá vuông hoặc quá méo dạng banner mỏng/icon
                 ratio = max(w / h, h / w)
-                if ratio > 2.6:
+                if ratio > 2.4:
                     continue
                 im.save(final_path, "JPEG", quality=90)
                 saved_paths.append(final_path)
@@ -715,18 +751,18 @@ def fetch_article_images(article_url: str, max_images: int = 2, story_context: s
 
 
 def create_headline_card(title_text: str, out_png: str) -> None:
-    """Tạo header tiêu đề gọn gàng 960x115 để nhường nhiều không gian hơn cho visual chính."""
-    width, height = 960, 115
+    """Tạo header tiêu đề gọn gàng 960x110 đặt ở 2 shot đầu."""
+    width, height = 960, 110
     card = Image.new("RGBA", (width, height), (15, 23, 42, 215))
     draw = ImageDraw.Draw(card)
     draw.rectangle([0, 0, 10, height], fill=(56, 189, 248, 255))
 
-    font = _load_font(34, bold=True)
+    font = _load_font(33, bold=True)
     lines = _wrap_text_lines(draw, title_text, font, max_w=width - 52, max_lines=2)
     if lines and len(lines[-1]) > 54:
         lines[-1] = lines[-1][:51].rstrip() + "..."
 
-    line_height = 40
+    line_height = 38
     total_text_h = len(lines) * line_height
     y_start = (height - total_text_h) // 2 - 2
 
@@ -737,7 +773,7 @@ def create_headline_card(title_text: str, out_png: str) -> None:
 
 
 def _build_targeted_queries(visual_hint: str, story_title: str, story_context: str = "") -> list[str]:
-    """Tạo truy vấn stock sạch, ưu tiên giữ đúng thực thể/hãng và loại bỏ hãng đối thủ gây nhầm lẫn."""
+    """Tạo truy vấn ảnh chụp công nghệ thực tế, chặn từ khóa dễ ra đồ họa 3D/mascot."""
     ctx_low = f"{visual_hint} {story_title} {story_context}".lower()
     blocked_brands: set[str] = set()
     for entity, forbidden_list in ENTITY_BRAND_CONFLICTS.items():
@@ -749,6 +785,7 @@ def _build_targeted_queries(visual_hint: str, story_title: str, story_context: s
         "from", "that", "this", "artificial", "intelligence", "user", "users",
         "thing", "things", "news", "update", "story", "article", "screen",
         "view", "display", "interface", "feature", "features", "new", "ai",
+        "claude", "anthropic", "chatgpt", "openai", "gemini",
     }
 
     tokens = [
@@ -761,12 +798,12 @@ def _build_targeted_queries(visual_hint: str, story_title: str, story_context: s
     ]
 
     queries: list[str] = []
-    if tokens:
+    if len(tokens) >= 2:
         queries.append(" ".join(tokens[:4]))
     queries.extend([
-        "software developer laptop code editor screen",
+        "software developer programming laptop code",
         "modern computer monitor workspace desk",
-        "server room data center cables hardware",
+        "data center server hardware network",
     ])
 
     deduped: list[str] = []
@@ -783,7 +820,7 @@ def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = ""
     try:
         resp = requests.get(
             "https://api.unsplash.com/search/photos",
-            params={"query": query, "per_page": 10, "orientation": "landscape"},
+            params={"query": query, "per_page": 12, "orientation": "landscape"},
             headers={"Authorization": f"Client-ID {UNSPLASH_ACCESS_KEY}"},
             timeout=15,
         )
@@ -836,7 +873,7 @@ def fetch_pixabay_pool(query: str, need_count: int = 3, story_context: str = "")
                 "q": query,
                 "image_type": "photo",
                 "orientation": "horizontal",
-                "per_page": 10,
+                "per_page": 12,
                 "safesearch": "true",
             },
             timeout=15,
@@ -851,6 +888,8 @@ def fetch_pixabay_pool(query: str, need_count: int = 3, story_context: str = "")
     for idx, hit in enumerate(hits):
         if len(out) >= need_count:
             break
+        if str(hit.get("type", "photo")).lower() != "photo":
+            continue
         tags = str(hit.get("tags") or "")
         img_url = hit.get("largeImageURL") or hit.get("webformatURL")
         if _has_bad_visual_tag(tags) or _is_suspect_image_url(f"{tags} {img_url}", story_context=story_context):
@@ -901,9 +940,8 @@ def render_image_segment(
     card_png: str | None = None,
     show_header: bool = True,
 ) -> None:
-    """Render 1 phân cảnh 1080x1920 với chuyển động pan/zoom đa dạng (zoom in, zoom out, lia ngang)."""
+    """Render 1 phân cảnh 1080x1920 với chuyển động pan/zoom đa dạng (dùng biến `n` chuẩn của crop FFmpeg)."""
     w, h = 1080, 1920
-    # Upscale lớn hơn khung để khi crop/pan/zoom không bị lộ viền đen hoặc rìa lỗi
     scale_w, scale_h = 1520, 2360
     dx_max = scale_w - w
     dy_max = scale_h - h
@@ -912,35 +950,30 @@ def render_image_segment(
 
     motion_idx = mode % 5
     if motion_idx == 0:
-        # Zoom in chậm về trung tâm-trên
         crop_expr = (
             f"w={w}+({scale_w}-{w})*(1-0.16*n/{denom}):"
             f"h={h}+({scale_h}-{h})*(1-0.16*n/{denom}):"
             f"x=({scale_w}-iw)/2:y=({scale_h}-ih)*0.35"
         )
     elif motion_idx == 1:
-        # Lia ngang từ trái sang phải có zoom nhẹ
         crop_expr = (
             f"w={w}+180:h={h}+240:"
             f"x={dx_max - 180}*n/{denom}:"
             f"y={int(dy_max * 0.35)}"
         )
     elif motion_idx == 2:
-        # Zoom out từ cận cảnh ra toàn khung
         crop_expr = (
             f"w={w}+({scale_w}-{w})*(0.84+0.16*n/{denom}):"
             f"h={h}+({scale_h}-{h})*(0.84+0.16*n/{denom}):"
             f"x=({scale_w}-iw)/2:y=({scale_h}-ih)*0.42"
         )
     elif motion_idx == 3:
-        # Lia ngang từ phải sang trái
         crop_expr = (
             f"w={w}+180:h={h}+240:"
             f"x=({dx_max - 180})*(1-n/{denom}):"
             f"y={int(dy_max * 0.45)}"
         )
     else:
-        # Pan chéo nhẹ tăng nhịp động
         crop_expr = (
             f"w={w}+150:h={h}+200:"
             f"x=({dx_max - 150})*n/{denom}:"
@@ -1025,8 +1058,9 @@ def build_short_video_hybrid(
     visual_hint: str = "modern laptop code editor",
     story_title: str = "AI Tech Update",
     spoken_script: str = "",
+    word_timings: list[tuple[float, float, str]] | None = None,
 ) -> None:
-    """Visual sát brand, nhịp cắt ~4-5s/shot, đổi góc pan/zoom liên tục + BGM nhỏ + phụ đề an toàn."""
+    """Visual sạch, nhịp cắt ~4.5s/shot, phụ đề sync trực tiếp theo WordBoundary + BGM nhỏ."""
     duration = get_audio_duration(mp3_path)
     story_context = f"{story_title} {visual_hint} {spoken_script}"
     temp_files: list[str] = []
@@ -1066,7 +1100,6 @@ def build_short_video_hybrid(
             temp_files.append(fb_path)
             clean_photos.append(fb_path)
 
-        # Tăng nhịp cắt cảnh: ~4-5s mỗi shot (7 nhịp cho clip >=32s, 6 nhịp cho clip ngắn hơn)
         target_segments = 7 if duration >= 32 else 6
         n_photos = len(clean_photos)
         timeline: list[str] = []
@@ -1088,7 +1121,6 @@ def build_short_video_hybrid(
             repeat_idx = seen_count.get(src_path, 0)
             seen_count[src_path] = repeat_idx + 1
             mode_val = i * 2 + repeat_idx + 1
-            # Header chỉ hiện ở 2 shot đầu (~8-10s đầu) để giữ khung hình thoáng ở phần sau
             render_image_segment(
                 src_path,
                 seg_dur,
@@ -1113,9 +1145,15 @@ def build_short_video_hybrid(
             check=True,
         )
 
-        if spoken_script.strip():
+        if spoken_script.strip() or word_timings:
             ass_path = out_mp4.replace(".mp4", ".ass")
-            create_ass_from_script(spoken_script, duration, ass_path, words_per_chunk=3)
+            create_ass_from_script(
+                spoken_script,
+                duration,
+                ass_path,
+                words_per_chunk=3,
+                word_timings=word_timings,
+            )
             temp_files.append(ass_path)
             escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
             sub_filter = f"ass='{escaped_ass}'"
@@ -1125,7 +1163,7 @@ def build_short_video_hybrid(
                 f"subtitles='{escaped_srt}':force_style="
                 "'FontName=DejaVu Sans,FontSize=15,Bold=1,"
                 "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
-                "BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=135'"
+                "BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=150'"
             )
 
         bgm_file = pick_bgm_file("assets/bgm")
@@ -1186,7 +1224,7 @@ def main() -> None:
         srt_path = f"/tmp/story_{idx}.srt"
         mp4_path = f"/tmp/story_{idx}.mp4"
         try:
-            generate_mp3(st["script"], mp3_path)
+            word_timings = generate_mp3(st["script"], mp3_path)
             duration = get_audio_duration(mp3_path)
             create_srt_from_script(st["script"], duration, srt_path)
             build_short_video_hybrid(
@@ -1197,6 +1235,7 @@ def main() -> None:
                 visual_hint=st["visual"],
                 story_title=st["title"],
                 spoken_script=st["script"],
+                word_timings=word_timings,
             )
             caption = f"{st['title']}\n{st['source_url']}"
             send_telegram_video(mp4_path, caption=caption)
