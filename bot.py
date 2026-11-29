@@ -359,7 +359,7 @@ def create_ass_from_script(script_text: str, duration: float, ass_path: str, wor
     for start_t, end_t, c_words in timed_chunks:
         tokens = [
             f"{{\\c&H0000FFFF&}}{tok.replace('{', '(').replace('}', ')')}{{\\c&H00FFFFFF&}}"
-            if is_highlight_word(tok)
+            if _is_highlight_word(tok)
             else tok.replace("{", "(").replace("}", ")")
             for tok in c_words
         ]
@@ -384,7 +384,7 @@ def _format_ass_time(seconds: float) -> str:
         cs = 0
     total_sec = int(seconds)
     return f"{total_sec // 3600}:{(total_sec % 3600) // 60:02d}:{total_sec % 60:02d}.{cs:02d}"
-    
+
 def create_srt_from_script(script_text: str, duration: float, srt_path: str, words_per_chunk: int = 3) -> None:
     timed_chunks = _build_timed_chunks(script_text, duration, words_per_chunk=words_per_chunk)
     if not timed_chunks:
