@@ -10,6 +10,7 @@ import re
 import subprocess
 import time
 from urllib.parse import urljoin
+import uuid
 
 import edge_tts
 import feedparser
@@ -53,7 +54,7 @@ BAD_VISUAL_TAGS = {
     "battery", "charging", "charger", "cable", "navigation", "button", "buttons", "keypad",
     "girl", "woman", "man", "model", "portrait", "selfie", "camera", "dslr", "lens", "microphone", "tripod",
     "bible", "book", "books", "page", "pages", "handwriting", "writing", "notebook", "paper",
-    "journal", "text", "word", "words", "sign", "wood", "abuse", "hazard", "biohazard", "symbol",
+    "journal", "word", "words", "sign", "wood", "abuse", "hazard", "biohazard", "symbol",
     "radiation", "nuclear", "warning", "skull", "danger",
 }
 
@@ -65,6 +66,27 @@ ENTITY_BRAND_CONFLICTS: dict[str, tuple[str, ...]] = {
     "gemini": ("chatgpt", "chat.openai.com", "claude", "anthropic"),
     "midjourney": ("chatgpt", "chat.openai.com", "claude", "anthropic"),
 }
+
+TECH_HIGHLIGHT_WORDS = {
+    "ai", "free", "new", "live", "instant", "zero", "unlimited",
+    "private", "privacy", "billion", "million", "faster", "first",
+    "model", "models", "weights", "open-source", "benchmark", "latency",
+    "context", "agent", "agents", "policy", "lawsuit", "security",
+    "chip", "chips", "compute", "api", "gpu", "gpus", "llm", "llms",
+    "claude", "openai", "chatgpt", "anthropic", "gemini", "sabotage", "guardrails",
+}
+
+
+def _make_run_id() -> str:
+    return f"{os.getpid()}_{uuid.uuid4().hex[:8]}"
+
+
+def _safe_remove(path: str | None) -> None:
+    if path and os.path.exists(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 def parse_published_dt(entry):
@@ -204,7 +226,7 @@ def build_ffmpeg_mux_cmd(
             "-preset",
             "veryfast",
             "-crf",
-            "23",
+            "22",
             "-c:a",
             "aac",
             "-b:a",
@@ -229,7 +251,7 @@ def build_ffmpeg_mux_cmd(
         "-preset",
         "veryfast",
         "-crf",
-        "23",
+        "22",
         "-c:a",
         "aac",
         "-b:a",
@@ -246,35 +268,40 @@ def generate_scripts_with_gemini(articles: list[dict], max_retries: int = 4) -> 
     articles_payload = json.dumps(articles, ensure_ascii=False, indent=2)
 
     prompt = f"""
-You are a sharp, conversational US/EU tech short-form creator (think MKBHD meets Fireship—punchy, practical, zero fluff, zero newsroom stiffness).
-From the list of articles below, pick the TOP 3 most impactful or intriguing AI stories for a US/EU audience.
+You are a sharp, conversational US/EU tech creator making 35-42 second vertical videos (MKBHD meets Fireship—natural spoken rhythm, zero newsroom stiffness).
+Pick the TOP 3 most impactful or intriguing AI stories from the articles below.
 
-STYLE & CULTURAL RULES FOR VOICEOVER:
-- Write for the EAR, not the eye: short spoken sentences, natural contractions (it's, don't, here's, you're), active voice, and conversational rhythm.
-- HOOK (First 1-2 sentences, ~3 seconds): Start immediately with a concrete user/dev pain point, real conflict, or surprising action—never a stiff press-release summary. NEVER start with "If you've ever...", "In today's fast-paced world...", "Your AI might be...", "X is under fire...", or "Listen up!".
-- BODY: Give 1-2 concrete event details:
-  1) Who made the claim or what specific behavior happened.
-  2) The company's or stakeholder's concrete response, fix, or policy move.
-  Skip vague hype or dry news-anchor filler.
-- ENDING (Last sentence): End with ONE concrete, actionable takeaway or specific workflow consequence for developers or users (e.g., when to switch models, how to adjust prompts/settings, or what changes in daily use). NEVER end with a rhetorical question, and NEVER use vague macro summaries or clichés such as "impacting how you integrate", "balance safety with practical utility", "fundamentally reshape", "impacting innovation across the industry", "two tech giants", "It's a stark reminder...", "Only time will tell...", "Can we truly trust...", or "This isn't just about X, it's about Y."
-- Length: 85-105 words per script (~35-42 seconds spoken). Zero emojis, zero symbols, zero parentheses inside the SCRIPT section.
-- Punctuation for natural TTS pacing: Use short sentences, commas for brief breaths, and em-dashes (—) sparingly.
+CORE WRITING RULES:
+1. Hook (~3s): Open immediately with a concrete user/developer pain point, sharp conflict, or real incident—never a stiff headline summary.
+2. Body: Cover what happened/was claimed and how the company or key players responded, using plain spoken English and natural contractions.
+3. Ending: Close with ONE concrete, practical takeaway or workflow move for developers or users (e.g., when to test/switch models, how to handle rate limits/guardrails, or what changes day-to-day). Do NOT end with a question or grand sweeping clichés.
+4. Pacing & visuals: Keep each script around 85-105 words with no emojis, symbols, or parentheses. Provide 4 distinct real-world photography/scene cues (VISUAL_1 to VISUAL_4) matching the exact brand/tool and progressing across the story arc (hook, incident, response, practical takeaway).
+
+EXAMPLE OF TONE & STRUCTURE:
+TITLE: Devs Say Guardrails Are Breaking Code Reviews
+SCRIPT:
+Devs are complaining that aggressive safety filters are turning routine code reviews into a brick wall. Several users reported getting false refusals on security and auth snippets this week. The vendor says it's tuning classifiers to cut false positives while keeping abuse blocks intact. If you hit a false block today, split the prompt around the sensitive snippet or run a local check before shipping.
+VISUAL_1: Well-lit developer desk with dual monitors showing code and terminal
+VISUAL_2: Close-up of hands typing on mechanical keyboard in bright studio
+VISUAL_3: Modern software engineering office team discussing screen at desk
+VISUAL_4: Laptop on clean wooden desk showing documentation and code diff
+SOURCE: https://example.com/post
 
 STRICT FORMATTING RULES:
-- Do NOT include any intro or outro conversational text.
-- Do NOT use any Markdown symbols such as **, *, ###, ---, or backticks. Plain text only.
-- Follow this EXACT template for each story:
+- No intro or outro text. No Markdown symbols (*, **, #, ---, `). Plain text only.
+- Use this exact template for STORY 1, STORY 2, and STORY 3:
 
 STORY 1
-TITLE: <Punchy, curiosity-driven English title under 55 characters, non-clickbait>
+TITLE: <Under 55 characters, clear and non-clickbait>
 
 SCRIPT:
-<Clean spoken script ready directly for TTS>
+<Spoken script ready for TTS>
 
-VISUAL: <Real-world photography subject matching the exact brand/tool, e.g. "Close-up of developer coding on laptop screen in dark studio">
+VISUAL_1: <Hook scene>
+VISUAL_2: <Incident/claim scene>
+VISUAL_3: <Response/update scene>
+VISUAL_4: <Practical workflow/takeaway scene>
 SOURCE: <Source URL>
-
-(Leave one blank line between stories, then output STORY 2 and STORY 3 in the exact same structure.)
 
 Articles:
 {articles_payload}
@@ -283,7 +310,7 @@ Articles:
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
-            "temperature": 0.5,
+            "temperature": 0.55,
             "maxOutputTokens": 4096,
         },
     }
@@ -412,21 +439,15 @@ def _is_highlight_word(word: str) -> bool:
         return True
     if clean.isupper() and len(clean) >= 2:
         return True
-    return clean.lower() in {
-        "ai", "free", "new", "live", "instant", "zero", "unlimited",
-        "private", "privacy", "billion", "million", "faster", "first",
-        "claude", "openai", "chatgpt", "anthropic", "sabotage", "guardrails",
-    }
+    return clean.lower() in TECH_HIGHLIGHT_WORDS
 
 
 def _build_timed_chunks(script_text: str, duration: float, words_per_chunk: int = 3) -> list[tuple[float, float, list[str]]]:
-    """Chia thời gian tuyến tính theo số ký tự phát âm (fallback khi không có word boundary)."""
-    words = script_text.strip().split()
+    words = [w.strip() for w in script_text.strip().split() if w.strip()]
     if not words:
         return []
 
     raw_chunks = [words[i : i + words_per_chunk] for i in range(0, len(words), words_per_chunk)]
-    # Dùng độ dài chữ + nghỉ cực nhẹ ở dấu chấm cuối câu để không dồn trễ về cuối video
     weights = []
     for ch in raw_chunks:
         char_len = sum(max(len(re.sub(r"[^\w]", "", w)), 2) for w in ch)
@@ -445,10 +466,15 @@ def _build_timed_chunks(script_text: str, duration: float, words_per_chunk: int 
     return timed
 
 
+def _sanitize_ass_token(tok: str) -> str:
+    cleaned = re.sub(r"[\r\n]+", " ", tok).strip()
+    cleaned = cleaned.replace("{", "(").replace("}", ")").replace("\\", "/")
+    return cleaned
+
+
 def _write_ass_from_timed_chunks(timed_chunks: list[tuple[float, float, list[str]]], ass_path: str) -> None:
     if not timed_chunks:
         return
-    # MarginV=150 giữ phụ đề nằm cao hơn thanh mô tả & nút bấm của YouTube Shorts / Reels
     header = (
         "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
         "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
@@ -460,13 +486,17 @@ def _write_ass_from_timed_chunks(timed_chunks: list[tuple[float, float, list[str
     )
     events = []
     for start_t, end_t, c_words in timed_chunks:
-        tokens = [
-            f"{{\\c&H0000FFFF&}}{tok.replace('{', '(').replace('}', ')')}{{\\c&H00FFFFFF&}}"
-            if _is_highlight_word(tok)
-            else tok.replace("{", "(").replace("}", ")")
-            for tok in c_words
-        ]
-        events.append(f"Dialogue: 0,{_format_ass_time(start_t)},{_format_ass_time(end_t)},Default,,0,0,0,,{' '.join(tokens)}")
+        tokens = []
+        for raw_w in c_words:
+            tok = _sanitize_ass_token(raw_w)
+            if not tok:
+                continue
+            if _is_highlight_word(tok):
+                tokens.append(f"{{\\c&H0000FFFF&}}{tok}{{\\c&H00FFFFFF&}}")
+            else:
+                tokens.append(tok)
+        if tokens:
+            events.append(f"Dialogue: 0,{_format_ass_time(start_t)},{_format_ass_time(end_t)},Default,,0,0,0,,{' '.join(tokens)}")
 
     with open(ass_path, "w", encoding="utf-8") as f:
         f.write(header + "\n".join(events) + "\n")
@@ -523,7 +553,7 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
         title = title_match.group(1).strip() if title_match else f"Story {idx}"
 
         script_match = re.search(
-            r"^SCRIPT:\s*\n(.*?)(?=^\s*(?:VISUAL|SOURCE|STORY\s+\d+)\b|\Z)",
+            r"^SCRIPT:[ \t]*\r?\n?(.*?)(?=^\s*(?:VISUAL(?:_\d+)?|SOURCE|STORY\s+\d+)\b|\Z)",
             block,
             flags=re.MULTILINE | re.DOTALL,
         )
@@ -533,8 +563,12 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
             script_body = re.sub(r"\n+", " ", script_body)
             script_body = re.sub(r"\s{2,}", " ", script_body).strip()
 
-        visual_match = re.search(r"^VISUAL:\s*(.+)$", block, flags=re.MULTILINE)
-        visual_hint = visual_match.group(1).strip() if visual_match else title
+        visual_list = [
+            m.group(1).strip()
+            for m in re.finditer(r"^VISUAL(?:_\d+)?:\s*(.+)$", block, flags=re.MULTILINE)
+            if m.group(1).strip()
+        ]
+        visual_hint = visual_list[0] if visual_list else title
 
         source_match = re.search(r"^SOURCE:\s*(https?://\S+)", block, flags=re.MULTILINE)
         source_url = source_match.group(1).strip() if source_match else ""
@@ -547,6 +581,7 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
                     "title": title,
                     "script": script_body,
                     "visual": visual_hint,
+                    "visuals": visual_list,
                     "source_url": source_url,
                 }
             )
@@ -564,11 +599,11 @@ def prepare_text_for_tts(text: str) -> str:
         r"\bUS/EU\b": "U S and E U",
         r"\bCEO\b": "C E O",
         r"\bGPU\b": "G P U",
-        r"\bGPUs\b": "G P Us",
+        r"\bGPUs\b": "G P U s",
         r"\bAPI\b": "A P I",
-        r"\bAPIs\b": "A P Is",
+        r"\bAPIs\b": "A P I s",
         r"\bLLM\b": "L L M",
-        r"\bLLMs\b": "L L Ms",
+        r"\bLLMs\b": "L L M s",
         r"\bAGs\b": "attorneys general",
         r"\bAG\b": "attorney general",
     }
@@ -608,7 +643,6 @@ async def _synth_mp3_async(
             if ctype == "audio":
                 audio_file.write(chunk["data"])
             elif ctype == "WordBoundary":
-                # edge-tts trả offset & duration theo đơn vị 100-nanosecond ticks (1e7 ticks = 1s)
                 start_s = float(chunk.get("offset", 0)) / 10_000_000.0
                 dur_s = float(chunk.get("duration", 0)) / 10_000_000.0
                 word_txt = str(chunk.get("text", "")).strip()
@@ -618,6 +652,9 @@ async def _synth_mp3_async(
 
 
 def generate_mp3(text: str, output_path: str, voice: str = TTS_VOICE) -> list[tuple[float, float, str]]:
+    parent = os.path.dirname(output_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     return asyncio.run(_synth_mp3_async(text, output_path, voice))
 
 
@@ -690,7 +727,7 @@ def _has_bad_visual_tag(tags_or_text: str) -> bool:
 
 
 def fetch_article_images(article_url: str, max_images: int = 2, story_context: str = "") -> list[str]:
-    """Lấy tối đa max_images ảnh sạch nhất từ bài báo gốc, loại bỏ URL sai brand/lỗi."""
+    """Lấy tối đa max_images ảnh sạch nhất từ bài báo gốc, loại bỏ URL sai brand/lỗi và dọn file rác."""
     if not article_url or not article_url.startswith("http"):
         return []
     headers = {"User-Agent": "Mozilla/5.0 (compatible; TechNewsBot/1.0)"}
@@ -720,12 +757,13 @@ def fetch_article_images(article_url: str, max_images: int = 2, story_context: s
             ):
                 candidates.append(abs_url)
 
+    run_id = _make_run_id()
     saved_paths: list[str] = []
     for idx, img_url in enumerate(candidates, start=1):
         if len(saved_paths) >= max_images:
             break
-        raw_path = f"/tmp/article_raw_{idx}_{os.getpid()}"
-        final_path = f"/tmp/article_img_{idx}_{os.getpid()}.jpg"
+        raw_path = f"/tmp/article_raw_{run_id}_{idx}"
+        final_path = f"/tmp/article_img_{run_id}_{idx}.jpg"
         try:
             r = requests.get(img_url, headers=headers, timeout=15)
             r.raise_for_status()
@@ -735,17 +773,19 @@ def fetch_article_images(article_url: str, max_images: int = 2, story_context: s
                 im = im.convert("RGB")
                 w, h = im.size
                 if w < 640 or h < 360:
+                    _safe_remove(final_path)
                     continue
                 ratio = max(w / h, h / w)
                 if ratio > 2.4:
+                    _safe_remove(final_path)
                     continue
                 im.save(final_path, "JPEG", quality=90)
                 saved_paths.append(final_path)
         except Exception as exc:
             print(f"[WARN] Download article image failed ({img_url}): {exc}")
+            _safe_remove(final_path)
         finally:
-            if os.path.exists(raw_path):
-                os.remove(raw_path)
+            _safe_remove(raw_path)
 
     return saved_paths
 
@@ -773,7 +813,7 @@ def create_headline_card(title_text: str, out_png: str) -> None:
 
 
 def _build_targeted_queries(visual_hint: str, story_title: str, story_context: str = "") -> list[str]:
-    """Tạo truy vấn ảnh chụp công nghệ thực tế, chặn từ khóa dễ ra đồ họa 3D/mascot."""
+    """Tạo truy vấn ảnh chụp công nghệ thực tế (giữ screen/code/monitor/workspace, loại bỏ brand đối thủ & 3D/mascot)."""
     ctx_low = f"{visual_hint} {story_title} {story_context}".lower()
     blocked_brands: set[str] = set()
     for entity, forbidden_list in ENTITY_BRAND_CONFLICTS.items():
@@ -783,8 +823,8 @@ def _build_targeted_queries(visual_hint: str, story_title: str, story_context: s
     stop_words = {
         "b-roll", "screenshot", "image", "photo", "video", "showing", "with",
         "from", "that", "this", "artificial", "intelligence", "user", "users",
-        "thing", "things", "news", "update", "story", "article", "screen",
-        "view", "display", "interface", "feature", "features", "new", "ai",
+        "thing", "things", "news", "update", "story", "article",
+        "view", "feature", "features", "new", "ai",
         "claude", "anthropic", "chatgpt", "openai", "gemini",
     }
 
@@ -801,7 +841,7 @@ def _build_targeted_queries(visual_hint: str, story_title: str, story_context: s
     if len(tokens) >= 2:
         queries.append(" ".join(tokens[:4]))
     queries.extend([
-        "software developer programming laptop code",
+        "software developer programming laptop code screen",
         "modern computer monitor workspace desk",
         "data center server hardware network",
     ])
@@ -814,9 +854,10 @@ def _build_targeted_queries(visual_hint: str, story_title: str, story_context: s
     return deduped
 
 
-def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = "") -> list[tuple[str, str]]:
+def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = "", run_id: str = "") -> list[tuple[str, str]]:
     if not UNSPLASH_ACCESS_KEY or need_count <= 0:
         return []
+    rid = run_id or _make_run_id()
     try:
         resp = requests.get(
             "https://api.unsplash.com/search/photos",
@@ -847,7 +888,7 @@ def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = ""
         img_url = (item.get("urls") or {}).get("regular") or (item.get("urls") or {}).get("full")
         if not img_url or _is_suspect_image_url(img_url, story_context=story_context):
             continue
-        out_path = f"/tmp/unsp_{os.getpid()}_{random.randint(1000, 9999)}_{idx}.jpg"
+        out_path = f"/tmp/unsp_{rid}_{idx}.jpg"
         try:
             r = requests.get(img_url, timeout=15)
             r.raise_for_status()
@@ -857,14 +898,14 @@ def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = ""
                 im.convert("RGB").save(out_path, "JPEG", quality=90)
             out.append((out_path, "unsplash"))
         except Exception:
-            if os.path.exists(out_path):
-                os.remove(out_path)
+            _safe_remove(out_path)
     return out
 
 
-def fetch_pixabay_pool(query: str, need_count: int = 3, story_context: str = "") -> list[tuple[str, str]]:
+def fetch_pixabay_pool(query: str, need_count: int = 3, story_context: str = "", run_id: str = "") -> list[tuple[str, str]]:
     if not PIXABAY_API_KEY or need_count <= 0:
         return []
+    rid = run_id or _make_run_id()
     try:
         resp = requests.get(
             "https://pixabay.com/api/",
@@ -896,7 +937,7 @@ def fetch_pixabay_pool(query: str, need_count: int = 3, story_context: str = "")
             continue
         if not img_url:
             continue
-        out_path = f"/tmp/pix_{os.getpid()}_{random.randint(1000, 9999)}_{idx}.jpg"
+        out_path = f"/tmp/pix_{rid}_{idx}.jpg"
         try:
             r = requests.get(img_url, timeout=15)
             r.raise_for_status()
@@ -906,8 +947,7 @@ def fetch_pixabay_pool(query: str, need_count: int = 3, story_context: str = "")
                 im.convert("RGB").save(out_path, "JPEG", quality=90)
             out.append((out_path, "pixabay"))
         except Exception:
-            if os.path.exists(out_path):
-                os.remove(out_path)
+            _safe_remove(out_path)
     return out
 
 
@@ -1014,7 +1054,7 @@ def render_image_segment(
             "-preset",
             "veryfast",
             "-crf",
-            "23",
+            "22",
             "-pix_fmt",
             "yuv420p",
             out_mp4,
@@ -1041,7 +1081,7 @@ def render_image_segment(
             "-preset",
             "veryfast",
             "-crf",
-            "23",
+            "22",
             "-pix_fmt",
             "yuv420p",
             out_mp4,
@@ -1056,18 +1096,25 @@ def build_short_video_hybrid(
     out_mp4: str,
     article_url: str = "",
     visual_hint: str = "modern laptop code editor",
+    visuals: list[str] | None = None,
     story_title: str = "AI Tech Update",
     spoken_script: str = "",
     word_timings: list[tuple[float, float, str]] | None = None,
 ) -> None:
-    """Visual sạch, nhịp cắt ~4.5s/shot, phụ đề sync trực tiếp theo WordBoundary + BGM nhỏ."""
+    """Visual theo từng nhịp chuyện, cắt ~4.5s/shot, phụ đề sync WordBoundary + BGM nhỏ."""
+    out_dir = os.path.dirname(out_mp4)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+
+    run_id = _make_run_id()
     duration = get_audio_duration(mp3_path)
-    story_context = f"{story_title} {visual_hint} {spoken_script}"
+    scene_hints = [v.strip() for v in (visuals or []) if v and v.strip()] or [visual_hint]
+    story_context = f"{story_title} {' '.join(scene_hints)} {spoken_script}"
     temp_files: list[str] = []
     segment_mp4s: list[str] = []
 
     try:
-        card_path = f"/tmp/headline_card_{os.getpid()}.png"
+        card_path = f"/tmp/headline_card_{run_id}.png"
         create_headline_card(story_title, card_path)
         temp_files.append(card_path)
 
@@ -1076,26 +1123,25 @@ def build_short_video_hybrid(
             temp_files.append(p)
             photo_pool.append(p)
 
-        targeted_queries = _build_targeted_queries(visual_hint, story_title, story_context=story_context)
-        for q in targeted_queries:
-            if len(photo_pool) >= 4:
+        for hint in scene_hints:
+            if len(photo_pool) >= 6:
                 break
-            need = 4 - len(photo_pool)
-            stock_hits = fetch_unsplash_pool(q, need_count=need, story_context=story_context)
-            if len(stock_hits) < need:
-                stock_hits.extend(
-                    fetch_pixabay_pool(q, need_count=need - len(stock_hits), story_context=story_context)
-                )
-            for p, _kind in stock_hits:
-                if p not in photo_pool:
-                    temp_files.append(p)
-                    photo_pool.append(p)
-                    if len(photo_pool) >= 4:
+            queries = _build_targeted_queries(hint, story_title, story_context=story_context)
+            for q in queries[:2]:
+                if len(photo_pool) >= 6:
+                    break
+                stock_hits = fetch_unsplash_pool(q, need_count=1, story_context=story_context, run_id=run_id)
+                if not stock_hits:
+                    stock_hits = fetch_pixabay_pool(q, need_count=1, story_context=story_context, run_id=run_id)
+                for p, _kind in stock_hits:
+                    if p not in photo_pool:
+                        temp_files.append(p)
+                        photo_pool.append(p)
                         break
 
-        clean_photos = photo_pool[:4]
+        clean_photos = photo_pool[:6]
         if not clean_photos:
-            fb_path = f"/tmp/fb_0_{os.getpid()}.jpg"
+            fb_path = f"/tmp/fb_0_{run_id}.jpg"
             create_styled_bg_image(fb_path, 0)
             temp_files.append(fb_path)
             clean_photos.append(fb_path)
@@ -1117,7 +1163,7 @@ def build_short_video_hybrid(
         seen_count: dict[str, int] = {}
 
         for i, src_path in enumerate(timeline):
-            seg_out = f"/tmp/seg_{os.getpid()}_{i}.mp4"
+            seg_out = f"/tmp/seg_{run_id}_{i}.mp4"
             repeat_idx = seen_count.get(src_path, 0)
             seen_count[src_path] = repeat_idx + 1
             mode_val = i * 2 + repeat_idx + 1
@@ -1132,24 +1178,27 @@ def build_short_video_hybrid(
             segment_mp4s.append(seg_out)
             temp_files.append(seg_out)
 
-        concat_list = f"/tmp/concat_list_{os.getpid()}.txt"
+        concat_list = f"/tmp/concat_list_{run_id}.txt"
         temp_files.append(concat_list)
         with open(concat_list, "w", encoding="utf-8") as f:
             for seg_file in segment_mp4s:
                 f.write(f"file '{seg_file}'\n")
 
-        merged_bg = f"/tmp/merged_bg_{os.getpid()}.mp4"
+        merged_bg = f"/tmp/merged_bg_{run_id}.mp4"
         temp_files.append(merged_bg)
         subprocess.run(
             ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list, "-c", "copy", merged_bg],
             check=True,
         )
 
+        bg_dur = get_audio_duration(merged_bg)
+        effective_dur = min(duration, bg_dur) if bg_dur > 0 else duration
+
         if spoken_script.strip() or word_timings:
             ass_path = out_mp4.replace(".mp4", ".ass")
             create_ass_from_script(
                 spoken_script,
-                duration,
+                effective_dur,
                 ass_path,
                 words_per_chunk=3,
                 word_timings=word_timings,
@@ -1174,7 +1223,7 @@ def build_short_video_hybrid(
             merged_bg=merged_bg,
             mp3_path=mp3_path,
             sub_filter=sub_filter,
-            duration=duration,
+            duration=effective_dur,
             out_mp4=out_mp4,
             bgm_path=bgm_file,
             bgm_volume=0.06,
@@ -1182,11 +1231,7 @@ def build_short_video_hybrid(
         subprocess.run(mux_cmd, check=True)
     finally:
         for p in temp_files:
-            if os.path.exists(p):
-                try:
-                    os.remove(p)
-                except OSError:
-                    pass
+            _safe_remove(p)
 
 
 def send_telegram_video(video_path: str, caption: str = "") -> None:
@@ -1233,6 +1278,7 @@ def main() -> None:
                 out_mp4=mp4_path,
                 article_url=st["source_url"],
                 visual_hint=st["visual"],
+                visuals=st.get("visuals"),
                 story_title=st["title"],
                 spoken_script=st["script"],
                 word_timings=word_timings,
@@ -1241,11 +1287,7 @@ def main() -> None:
             send_telegram_video(mp4_path, caption=caption)
         finally:
             for p in (mp3_path, srt_path, mp4_path):
-                if os.path.exists(p):
-                    try:
-                        os.remove(p)
-                    except OSError:
-                        pass
+                _safe_remove(p)
 
 
 if __name__ == "__main__":
