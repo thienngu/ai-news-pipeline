@@ -1121,7 +1121,7 @@ def build_short_video_hybrid(
         ctx_tokens = set(re.findall(r"[a-z0-9-]+", story_context.lower()))
         is_controversial = bool(ctx_tokens & controversial_kw)
 
-       photo_pool: list[str] = []
+        photo_pool: list[str] = []
 
         # Ưu tiên ảnh thực tế gắn với coding / laptop / workspace / màn hình / hạ tầng
         dev_visual_queries = [
