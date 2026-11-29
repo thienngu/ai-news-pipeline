@@ -136,7 +136,6 @@ BAD_VISUAL_TAGS.update({
 })
 
 
-# 2. Prompt siết chi tiết sự kiện thực tế + góc nhìn sắc bén cho kênh tech
 def generate_scripts_with_gemini(articles: list[dict], max_retries: int = 4) -> str:
     if not GEMINI_API_KEY:
         raise ValueError("Missing GEMINI_API_KEY environment variable.")
@@ -149,9 +148,12 @@ From the list of articles below, pick the TOP 3 most impactful or intriguing AI 
 
 STYLE & CULTURAL RULES FOR VOICEOVER:
 - Write for the EAR, not the eye: use short, punchy sentences, natural contractions (it's, don't, here's, you're), and active voice.
-- HOOK (First sentence): Start immediately with a concrete fact, surprising number, or sharp conflict. NEVER start with "If you've ever...", "In today's fast-paced world...", "Your AI might be...", or "Listen up!".
-- BODY: Give concrete facts—who is involved, what specific behavior/incident/product change happened, and how the company or market responded. Avoid vague drama or filler.
-- ENDING (Last sentence): End with a sharp practical takeaway or a direct question tied to the specific event. NEVER use clichés like "It's a stark reminder...", "Only time will tell...", "Can we truly trust...", or "This isn't just about X, it's about Y."
+- HOOK (First sentence): Start immediately with a concrete fact, specific actor, surprising number, or sharp conflict. NEVER start with "If you've ever...", "In today's fast-paced world...", "Your AI might be...", or "Listen up!".
+- BODY: Include 1-2 concrete event details:
+  1) Who made the claim/finding and what concrete behavior, incident, or technical/legal move happened.
+  2) The company's or key stakeholder's main response, defense, or concrete action.
+  Skip vague emotional filler or hype.
+- ENDING (Last sentence): End with a sharp, concrete practical implication or real-world impact on products, developers, or the market as a declarative statement. NEVER end with a rhetorical question, and NEVER use clichés like "It's a stark reminder...", "Only time will tell...", "Can we truly trust...", or "This isn't just about X, it's about Y."
 - Length: 85-105 words per script (~35-45 seconds spoken). Zero emojis, zero symbols, zero parentheses inside the SCRIPT section.
 - Punctuation for natural TTS pacing: Use short sentences, em-dashes (—) for dramatic pauses, and question marks for rhetorical hooks so a neural voice reads with natural emphasis.
 
@@ -166,7 +168,7 @@ TITLE: <Punchy, curiosity-driven English title under 60 characters, non-clickbai
 SCRIPT:
 <Clean spoken script ready directly for TTS>
 
-VISUAL: <Specific clean tech subject, e.g. "Modern laptop showing code editor and AI chat interface">
+VISUAL: <Specific clean tech subject, e.g. "Laptop screen showing code editor and AI assistant chat">
 SOURCE: <Source URL>
 
 (Leave one blank line between stories, then output STORY 2 and STORY 3 in the exact same structure.)
@@ -178,7 +180,7 @@ Articles:
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
-            "temperature": 0.55,
+            "temperature": 0.45,
             "maxOutputTokens": 4096,
         },
     }
@@ -1044,17 +1046,16 @@ def render_image_segment(
 
     subprocess.run(cmd, check=True)
 
-
 def build_short_video_hybrid(
     mp3_path: str,
     srt_path: str,
     out_mp4: str,
     article_url: str = "",
-    visual_hint: str = "modern laptop AI interface",
+    visual_hint: str = "modern laptop code editor",
     story_title: str = "AI Tech Update",
     spoken_script: str = "",
 ) -> None:
-    """Ưu tiên ảnh sạch từ bài báo/Unsplash/Pixabay; chèn tối đa 1-2 card tối giản làm điểm nhấn/dự phòng."""
+    """Thuần ảnh sạch từ bài báo/stock + đổi nhịp pan/zoom; không chèn card keypoint."""
     duration = get_audio_duration(mp3_path)
     temp_files: list[str] = []
     segment_mp4s: list[str] = []
@@ -1076,47 +1077,32 @@ def build_short_video_hybrid(
                 stock_hits.extend(
                     fetch_pixabay_pool(visual_hint, need_count=need_stock - len(stock_hits), story_title=story_title)
                 )
-            for p, _kind in stock_hits:
+            for p, _kind in stock_hits[:need_stock]:
                 temp_files.append(p)
                 photo_pool.append(p)
 
-        # Tạo tối đa 2 card tối giản để làm nhịp đổi visual sạch khi ít ảnh hoặc cần điểm nhấn
-        accent_cards: list[str] = []
-        points = extract_callout_points(spoken_script or story_title, story_title, max_cards=2)
-        for c_idx, (tag_txt, body_txt) in enumerate(points):
-            c_path = f"/tmp/callout_{c_idx}.jpg"
-            create_callout_card_image(tag_txt, body_txt, c_path, variant=c_idx)
-            temp_files.append(c_path)
-            accent_cards.append(c_path)
-
-        if not photo_pool:
-            photo_pool = accent_cards[:] if accent_cards else []
-        if not photo_pool:
+        # Chỉ giữ tối đa 3 ảnh sạch nhất, không dùng card keypoint
+        clean_photos = photo_pool[:3]
+        if not clean_photos:
             fb_path = "/tmp/fb_0.jpg"
             create_styled_bg_image(fb_path, 0)
             temp_files.append(fb_path)
-            photo_pool.append(fb_path)
+            clean_photos.append(fb_path)
 
-        # Xen nhẹ tối đa 1-2 card tối giản ở giữa để giữ nhịp mà không biến thành slide
-        combined_pool = photo_pool[:]
-        if accent_cards and photo_pool[0] not in accent_cards:
-            combined_pool.append(accent_cards[0])
-            if len(accent_cards) > 1:
-                combined_pool.insert(min(3, len(combined_pool)), accent_cards[1])
-
+        # Chia 6 nhịp để mỗi đoạn ~5-6s, đổi góc crop/pan rõ rệt và tránh lặp 2 đoạn liền kề
         target_segments = 6 if duration >= 24 else 5
         timeline: list[str] = []
         for i in range(target_segments):
-            cand = combined_pool[i % len(combined_pool)]
-            if timeline and cand == timeline[-1] and len(combined_pool) > 1:
-                cand = combined_pool[(i + 1) % len(combined_pool)]
+            cand = clean_photos[i % len(clean_photos)]
+            if timeline and cand == timeline[-1] and len(clean_photos) > 1:
+                cand = clean_photos[(i + 1) % len(clean_photos)]
             timeline.append(cand)
 
         seg_dur = duration / len(timeline)
 
         for i, src_path in enumerate(timeline):
             seg_out = f"/tmp/seg_{i}.mp4"
-            mode_val = i * 2 + (1 if src_path in timeline[:i] else 0)
+            mode_val = i * 3 + (1 if src_path in timeline[:i] else 0)
             render_image_segment(src_path, seg_dur, seg_out, mode=mode_val, card_png=card_path)
             segment_mp4s.append(seg_out)
             temp_files.append(seg_out)
@@ -1183,6 +1169,7 @@ def build_short_video_hybrid(
                     os.remove(p)
                 except OSError:
                     pass
+
 
 def create_styled_bg_image(out_jpg: str, accent_variant: int = 0) -> None:
     """Tạo ảnh nền tối 1080x1920 dự phòng khi thiếu ảnh/key."""
