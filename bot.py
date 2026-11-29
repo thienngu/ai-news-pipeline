@@ -860,6 +860,17 @@ def _build_targeted_queries(visual_hint: str, story_title: str, story_context: s
     return deduped
 
 
+from PIL import ImageStat
+
+def _is_low_detail_or_blank(img: Image.Image) -> bool:
+    """Loại ảnh gần như trắng/sáng trơn hoặc quá bệt, thiếu chi tiết chủ thể."""
+    thumb = img.convert("RGB").resize((160, 160))
+    stat = ImageStat.Stat(thumb)
+    mean_luma = sum(stat.mean) / 3.0
+    mean_std = sum(stat.stddev) / 3.0
+    # Ảnh quá sáng gần trắng (> 232) hoặc quá thiếu tương phản (< 24) dễ ra mảng trơn khi crop
+    return mean_luma > 232.0 or mean_std < 24.0
+
 def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = "", run_id: str = "") -> list[tuple[str, str]]:
     if not UNSPLASH_ACCESS_KEY or need_count <= 0:
         return []
@@ -902,6 +913,9 @@ def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = ""
                 f.write(r.content)
             with Image.open(out_path) as im:
                 im.convert("RGB").save(out_path, "JPEG", quality=90)
+                if _is_low_detail_or_blank(im):
+                    _safe_remove(out_path)
+                    continue
             out.append((out_path, "unsplash"))
         except Exception:
             _safe_remove(out_path)
@@ -997,25 +1011,21 @@ def render_image_segment(
 
     motion_idx = mode % 4
     if motion_idx == 0:
-        # Lia chậm từ trái sang phải + zoom nhẹ dần vào
         x_expr = f"({max_x})*n/{denom}"
-        y_expr = f"{int(max_y * 0.35)}"
-        zoom_expr = f"1.00+0.08*n/{denom}"
+        y_expr = f"{int(max_y * 0.30)}"
+        zoom_expr = f"1.00+0.07*n/{denom}"
     elif motion_idx == 1:
-        # Lia chậm từ phải sang trái + zoom nhẹ dần vào
         x_expr = f"({max_x})*(1-n/{denom})"
         y_expr = f"{int(max_y * 0.45)}"
-        zoom_expr = f"1.00+0.08*n/{denom}"
-    elif motion_idx == 2:
-        # Lia chéo nhẹ từ trên-trái xuống dưới-phải
-        x_expr = f"({max_x})*n/{denom}"
-        y_expr = f"({max_y})*n/{denom}"
-        zoom_expr = f"1.06-0.06*n/{denom}"
-    else:
-        # Lia chéo ngược từ dưới-phải lên trên-trái
-        x_expr = f"({max_x})*(1-n/{denom})"
-        y_expr = f"({max_y})*(1-n/{denom})"
         zoom_expr = f"1.00+0.07*n/{denom}"
+    elif motion_idx == 2:
+        x_expr = f"({max_x})*n/{denom}"
+        y_expr = f"{int(max_y * (0.25 + 0.25 * n / {denom}))}"
+        zoom_expr = f"1.05-0.05*n/{denom}"
+    else:
+        x_expr = f"({max_x})*(1-n/{denom})"
+        y_expr = f"{int(max_y * (0.50 - 0.25 * n / {denom}))}"
+        zoom_expr = f"1.00+0.06*n/{denom}"
 
     bg_chain = (
         f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,"
@@ -1215,12 +1225,10 @@ def build_short_video_hybrid(
             temp_files.append(seg_out)
 
         # Tránh để ảnh có khả năng là graphic/logo/cảnh báo rơi vào shot cuối (thực hành/takeaway)
-        if len(clean_photos) >= 4 and len(timeline) >= 2:
-            # Ưu tiên giữ ảnh thực tế ở shot cuối cùng
-            last_cand = timeline[-1]
-            if any(k in os.path.basename(last_cand).lower() for k in ("article_img",)):
-                for alt in reversed(clean_photos):
-                    if "article_img" not in os.path.basename(alt).lower():
+        if len(clean_photos) >= 2 and len(timeline) >= 2:
+            if timeline[-1] == timeline[-2]:
+                for alt in clean_photos:
+                    if alt != timeline[-2]:
                         timeline[-1] = alt
                         break
 
