@@ -369,6 +369,22 @@ def create_ass_from_script(script_text: str, duration: float, ass_path: str, wor
         f.write(header + "\n".join(events) + "\n")
 
 
+def _format_srt_time(seconds: float) -> str:
+    seconds = max(0.0, seconds)
+    ms = int(round((seconds - int(seconds)) * 1000))
+    total_sec = int(seconds)
+    return f"{total_sec // 3600:02d}:{(total_sec % 3600) // 60:02d}:{total_sec % 60:02d},{ms:03d}"
+
+
+def _format_ass_time(seconds: float) -> str:
+    seconds = max(0.0, seconds)
+    cs = int(round((seconds - int(seconds)) * 100))
+    if cs >= 100:
+        seconds += 1.0
+        cs = 0
+    total_sec = int(seconds)
+    return f"{total_sec // 3600}:{(total_sec % 3600) // 60:02d}:{total_sec % 60:02d}.{cs:02d}"
+    
 def create_srt_from_script(script_text: str, duration: float, srt_path: str, words_per_chunk: int = 3) -> None:
     timed_chunks = _build_timed_chunks(script_text, duration, words_per_chunk=words_per_chunk)
     if not timed_chunks:
