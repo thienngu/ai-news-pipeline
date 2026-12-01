@@ -9,14 +9,17 @@ You are a strict fact-checker and editor for a short news video. Compare the DRA
 Fix only these problems:
 - A claim in TITLE, SCRIPT or KEY_FACT that the ARTICLE does not state.
 - Overstated certainty, scope or defaults (an opt-out setting described as something that "won't happen anymore", "may have" turned into "did").
+- Understated certainty or scope: a hedge the ARTICLE does not use ("may have been exposed" when the ARTICLE says "exposed"), or an action limited to some users when the ARTICLE says it applies to all.
 - A missing hedge or attribution the ARTICLE uses ("may have", "reportedly", "the company says").
 - A cause or link the ARTICLE does not state ("breached by AI" when attackers only may have used AI tools).
 - A first sentence that is speculation or a rhetorical teaser instead of a concrete fact from the ARTICLE.
 - An ending that is not one concrete action the viewer can take.
 
+When you rewrite the first sentence, make it the news itself (what changed) in under 12 words, and put any attribution in the second sentence. Do not repeat a fact or name that another sentence already says.
+
 Keep everything else exactly as it is: same voice, short spoken sentences, contractions, and length within 10 words of the draft. Never add facts that are not in the ARTICLE. If nothing needs fixing, return the draft unchanged.
 
-Output exactly this, in plain text with no Markdown:
+Output exactly this, in plain text with no Markdown, with every line even when it is unchanged:
 VERDICT: OK or FIXED
 CHANGE: <one line per change; omit when OK>
 TITLE: <title>
@@ -81,13 +84,16 @@ def review_story(story: dict, articles: list[dict]) -> dict:
         return {**story, "fact_check": "OK"}
 
     fixed = parsed[0]
-    print(f"[INFO] Fact-check {story['title']!r}: FIXED ({len(changes)} change(s)) -> {fixed['title']!r}")
+    # Reply thiếu dòng TITLE/KEY_FACT thì parser trả tên mặc định "Story N" / list rỗng -> giữ của bản nháp
+    title = fixed["title"] if re.search(r"^TITLE:[ \t]*\S", reply, flags=re.MULTILINE) else story["title"]
+    key_facts = fixed["key_facts"] or story.get("key_facts") or []
+    print(f"[INFO] Fact-check {story['title']!r}: FIXED ({len(changes)} change(s)) -> {title!r}")
     for change in changes:
         print(f"[INFO]   - {change}")
     return {
         **story,
-        "title": fixed["title"],
+        "title": title,
         "script": fixed["script"],
-        "key_facts": fixed["key_facts"],
+        "key_facts": key_facts,
         "fact_check": "FIXED: " + "; ".join(changes) if changes else "FIXED",
     }
