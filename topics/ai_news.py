@@ -14,6 +14,12 @@ RSS_FEEDS = [
 ]
 
 
+# Khung mô tả / hashtag / tag mà bot soạn sẵn để copy khi đăng YouTube
+YOUTUBE_DESCRIPTION_INTRO = "AI news in 30 seconds: what changed and what it means for you."
+YOUTUBE_HASHTAGS = "#AI #AInews #tech"
+YOUTUBE_TAGS = "AI news, artificial intelligence, tech news, AI in 30"
+
+
 # Chỉ lấy ảnh bài gốc từ nguồn tự làm ảnh; báo tin tức (TechCrunch, The Verge...) dùng ảnh agency/bản quyền riêng
 ARTICLE_IMAGE_DOMAINS = ("huggingface.co",)
 

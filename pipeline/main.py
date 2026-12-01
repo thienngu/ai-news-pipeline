@@ -2,7 +2,7 @@ import time
 
 from pipeline.config import RENDER_ALL_STORIES, TMP_DIR, TTS_VOICE
 from pipeline.llm import generate_scripts_with_gemini
-from pipeline.publish import send_telegram_message, send_telegram_video
+from pipeline.publish import send_telegram_message, send_telegram_video, send_youtube_post_draft
 from pipeline.render.video import build_short_video_hybrid
 from pipeline.script_format import extract_stories_info
 from pipeline.sources import fetch_articles
@@ -61,6 +61,7 @@ def main() -> None:
             # Ghi giọng vào caption Telegram để biết video đăng lên thuộc nhóm thử nghiệm giọng nào
             caption = f"{st['title']}\n{st['source_url']}\nVoice: {TTS_VOICE}"
             send_telegram_video(mp4_path, caption=caption)
+            send_youtube_post_draft(st["title"], st["source_url"])
             print(f"[INFO] Story {idx}/{len(targets)} done in {time.perf_counter() - t_story:.1f}s")
         finally:
             for p in (mp3_path, srt_path, mp4_path):

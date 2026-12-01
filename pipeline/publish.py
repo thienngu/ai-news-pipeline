@@ -1,9 +1,11 @@
+import html
 import os
 import time
 
 import requests
 
 from pipeline.config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+from topics import topic
 
 
 def split_message(text: str, limit: int = 3900) -> list[str]:
@@ -28,7 +30,7 @@ def split_message(text: str, limit: int = 3900) -> list[str]:
     return chunks
 
 
-def send_telegram_message(text: str) -> None:
+def send_telegram_message(text: str, parse_mode: str | None = None) -> None:
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         raise ValueError("Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID environment variable.")
 
@@ -40,10 +42,24 @@ def send_telegram_message(text: str) -> None:
             "text": chunk,
             "disable_web_page_preview": True,
         }
+        if parse_mode:
+            payload["parse_mode"] = parse_mode
         resp = requests.post(url, json=payload, timeout=30)
         resp.raise_for_status()
         time.sleep(0.5)
-    print(f"[INFO] Telegram: sent script text ({len(chunks)} message(s))")
+    print(f"[INFO] Telegram: sent text ({len(chunks)} message(s))")
+
+
+def send_youtube_post_draft(title: str, source_url: str) -> None:
+    """Gửi bản soạn sẵn tiêu đề / mô tả / tag để copy khi đăng YouTube (chạm vào khối chữ monospace là copy)."""
+    description = f"{topic.YOUTUBE_DESCRIPTION_INTRO}\n\nSource: {source_url}\n\n{topic.YOUTUBE_HASHTAGS}"
+    text = (
+        "YouTube post (tap a block to copy)\n\n"
+        f"TITLE\n<code>{html.escape(title)}</code>\n\n"
+        f"DESCRIPTION\n<pre>{html.escape(description)}</pre>\n\n"
+        f"TAGS\n<code>{html.escape(topic.YOUTUBE_TAGS)}</code>"
+    )
+    send_telegram_message(text, parse_mode="HTML")
 
 
 def send_telegram_video(video_path: str, caption: str = "") -> None:
