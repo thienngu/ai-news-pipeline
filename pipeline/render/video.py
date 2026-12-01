@@ -1,6 +1,7 @@
 import glob
 import os
 import random
+import re
 import subprocess
 import time
 
@@ -143,14 +144,58 @@ def insert_fact_cards(
         timeline.insert(min(pos, len(timeline)), fact_path)
 
 
-def render_timeline(timeline: list[str], duration: float, card_path: str, run_id: str, temp_files: list[str]) -> str:
+# Shot ngắn/dài nhất, và khoảng được phép dời điểm cắt về chỗ ngắt câu
+MIN_SHOT_SECONDS = 2.0
+MAX_SHOT_SECONDS = 5.0
+SNAP_SECONDS = 1.5
+_SENTENCE_END_RE = re.compile(r"[.!?][\"'”’)\]]*$")
+_CLAUSE_END_RE = re.compile(r"[,;:—–][\"'”’)\]]*$")
+
+
+def _speech_boundaries(word_timings: list[tuple[float, float, str]]) -> tuple[list[float], list[float]]:
+    """Thời điểm ngắt giữa hai từ: sau dấu chấm câu (hết câu) và sau dấu phẩy/chấm phẩy (hết vế)."""
+    sentence_ends: list[float] = []
+    clause_ends: list[float] = []
+    for (_s, end, word), (next_start, _e, _w) in zip(word_timings, word_timings[1:]):
+        gap_mid = (end + next_start) / 2
+        if _SENTENCE_END_RE.search(word):
+            sentence_ends.append(gap_mid)
+        elif _CLAUSE_END_RE.search(word):
+            clause_ends.append(gap_mid)
+    return sentence_ends, clause_ends
+
+
+def plan_shot_durations(
+    n_shots: int, duration: float, sentence_ends: list[float], clause_ends: list[float]
+) -> list[float]:
+    """Chia đều rồi dời từng điểm cắt về chỗ ngắt câu gần nhất (ưu tiên hết câu), để đổi cảnh khớp lời đọc."""
+    edges = [0.0]
+    for k in range(1, n_shots):
+        ideal = duration * k / n_shots
+        lo = edges[-1] + MIN_SHOT_SECONDS
+        hi = min(duration - MIN_SHOT_SECONDS * (n_shots - k), edges[-1] + MAX_SHOT_SECONDS)
+        cut = ideal
+        for candidates in (sentence_ends, clause_ends):
+            near = [b for b in candidates if abs(b - ideal) <= SNAP_SECONDS and lo <= b <= hi]
+            if near:
+                cut = min(near, key=lambda b: abs(b - ideal))
+                break
+        if lo <= hi:
+            cut = min(max(cut, lo), hi)
+        edges.append(round(cut * 30) / 30)  # khớp biên frame 30fps
+    edges.append(duration)
+    return [b - a for a, b in zip(edges, edges[1:])]
+
+
+def render_timeline(
+    timeline: list[str], shot_durations: list[float], card_path: str, run_id: str, temp_files: list[str]
+) -> str:
     """Render từng shot rồi nối thành 1 video nền (chưa có tiếng/phụ đề), trả về đường dẫn file."""
     segment_mp4s: list[str] = []
-    seg_dur = duration / len(timeline)
     seen_count: dict[str, int] = {}
     t0 = time.perf_counter()
 
-    for i, src_path in enumerate(timeline):
+    for i, (src_path, seg_dur) in enumerate(zip(timeline, shot_durations)):
         seg_out = f"{TMP_DIR}/seg_{run_id}_{i}.mp4"
         repeat_idx = seen_count.get(src_path, 0)
         seen_count[src_path] = repeat_idx + 1
@@ -246,7 +291,8 @@ def build_short_video_hybrid(
         insert_fact_cards(timeline, facts, clean_photos, target_segments, run_id, temp_files)
         print(f"[INFO] Key fact cards: {facts}")
 
-        merged_bg = render_timeline(timeline, duration, card_path, run_id, temp_files)
+        shot_durations = plan_shot_durations(len(timeline), duration, *_speech_boundaries(word_timings or []))
+        merged_bg = render_timeline(timeline, shot_durations, card_path, run_id, temp_files)
 
         bg_dur = get_audio_duration(merged_bg)
         effective_dur = min(duration, bg_dur) if bg_dur > 0 else duration
@@ -257,7 +303,7 @@ def build_short_video_hybrid(
                 spoken_script,
                 effective_dur,
                 ass_path,
-                words_per_chunk=3,
+                words_per_chunk=4,
                 word_timings=word_timings,
             )
             temp_files.append(ass_path)

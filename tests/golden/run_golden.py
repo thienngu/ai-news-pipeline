@@ -244,16 +244,23 @@ requests.get = fake_get
 requests.post = fake_post
 
 
-# ---------- TTS giả ----------
+# ---------- TTS giả: giống edge-tts >= 7, chỉ trả mốc từng từ (không dấu câu) khi boundary="WordBoundary" ----------
 class FakeCommunicate:
-    def __init__(self, text, voice, rate, pitch):
-        records.append(["TTS", text, voice, rate, pitch])
+    def __init__(self, text, voice, rate, pitch, boundary="SentenceBoundary"):
+        records.append(["TTS", text, voice, rate, pitch, boundary])
+        self.text, self.boundary = text, boundary
         self.words = text.split()
 
     async def stream(self):
         yield {"type": "audio", "data": b"ID3FAKEAUDIO"}
+        if self.boundary != "WordBoundary":
+            yield {"type": "SentenceBoundary", "offset": 0, "duration": int(len(self.words) * 0.35 * 1e7), "text": self.text}
+            return
         for i, w in enumerate(self.words):
-            yield {"type": "WordBoundary", "offset": int(i * 0.35 * 1e7), "duration": int(0.3 * 1e7), "text": w.strip(".,")}
+            # Câu kết thúc thì nghỉ thêm 0.4s, giống giọng đọc thật
+            pause = 0.4 * sum(1 for x in self.words[:i] if x.endswith((".", "!", "?")))
+            yield {"type": "WordBoundary", "offset": int((i * 0.35 + pause) * 1e7), "duration": int(0.3 * 1e7),
+                   "text": w.strip(".,!?;:")}
 
 
 edge_tts.Communicate = FakeCommunicate

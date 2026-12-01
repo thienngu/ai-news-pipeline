@@ -1,4 +1,5 @@
 import asyncio
+import difflib
 import os
 import re
 
@@ -30,13 +31,15 @@ async def _synth_mp3_async(
     rate: str = TTS_RATE,
     pitch: str = TTS_PITCH,
 ) -> list[tuple[float, float, str]]:
-    """Tổng hợp giọng nói MP3 và thu thập mốc thời gian từng từ (WordBoundary) để sync phụ đề tuyệt đối."""
+    """Tổng hợp giọng nói MP3 và thu thập mốc thời gian từng từ được đọc (WordBoundary)."""
     natural_text = prepare_text_for_tts(text)
+    # edge-tts >= 7 mặc định chỉ trả SentenceBoundary; phải yêu cầu WordBoundary mới có mốc từng từ
     communicate = edge_tts.Communicate(
         text=natural_text,
         voice=voice,
         rate=rate,
         pitch=pitch,
+        boundary="WordBoundary",
     )
     word_timings: list[tuple[float, float, str]] = []
     with open(output_path, "wb") as audio_file:
@@ -53,8 +56,55 @@ async def _synth_mp3_async(
     return word_timings
 
 
+def align_script_words(script_text: str, spoken: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
+    """Gán mốc thời gian của từ được đọc (đã đổi cách đọc, mất dấu câu) về từng từ gốc của script.
+
+    Nhờ đó phụ đề hiện đúng chữ gốc ("OpenAI", "$5B", "policy,") nhưng vẫn khớp giọng đọc.
+    """
+    words = script_text.split()
+    if not words or not spoken:
+        return []
+    expanded: list[tuple[str, int]] = []
+    for idx, w in enumerate(words):
+        for tok in re.findall(r"[a-z0-9]+", prepare_text_for_tts(w).lower()):
+            expanded.append((tok, idx))
+    spoken_toks = [re.sub(r"[^a-z0-9]", "", t.lower()) for _s, _e, t in spoken]
+    matcher = difflib.SequenceMatcher(None, [t for t, _idx in expanded], spoken_toks, autojunk=False)
+    starts: list = [None] * len(words)
+    ends: list = [None] * len(words)
+    for a, b, size in matcher.get_matching_blocks():
+        for k in range(size):
+            idx = expanded[a + k][1]
+            s, e, _t = spoken[b + k]
+            if starts[idx] is None:
+                starts[idx] = s
+            ends[idx] = e
+    if all(s is None for s in starts):
+        return []
+
+    # Từ không khớp (ký hiệu, số đọc khác): chia đều khoảng giữa hai từ đã khớp
+    n = len(words)
+    i = 0
+    while i < n:
+        if starts[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < n and starts[j] is None:
+            j += 1
+        t0 = ends[i - 1] if i > 0 else (starts[j] if j < n else 0.0)
+        t1 = starts[j] if j < n else t0 + 0.3 * (j - i)
+        step = max(t1 - t0, 0.0) / (j - i)
+        for k in range(i, j):
+            starts[k] = t0 + step * (k - i)
+            ends[k] = starts[k] + step
+        i = j
+    return [(starts[k], max(ends[k], starts[k] + 0.05), words[k]) for k in range(n)]
+
+
 def generate_mp3(text: str, output_path: str, voice: str = TTS_VOICE) -> list[tuple[float, float, str]]:
+    """Tạo MP3, trả về mốc thời gian theo từng từ gốc của script (rỗng nếu TTS không trả mốc)."""
     parent = os.path.dirname(output_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    return asyncio.run(_synth_mp3_async(text, output_path, voice))
+    return align_script_words(text, asyncio.run(_synth_mp3_async(text, output_path, voice)))
