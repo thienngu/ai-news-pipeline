@@ -1,4 +1,6 @@
-from pipeline.config import RENDER_ALL_STORIES, TMP_DIR
+import time
+
+from pipeline.config import RENDER_ALL_STORIES, TMP_DIR, TTS_VOICE
 from pipeline.llm import generate_scripts_with_gemini
 from pipeline.publish import send_telegram_message, send_telegram_video
 from pipeline.render.video import build_short_video_hybrid
@@ -7,29 +9,42 @@ from pipeline.sources import fetch_articles
 from pipeline.subtitles import create_srt_from_script
 from pipeline.tts import generate_mp3
 from pipeline.utils import _safe_remove, get_audio_duration
+from topics import TOPIC_NAME
 
 
 def main() -> None:
+    t_start = time.perf_counter()
+    print(f"[INFO] Topic: {TOPIC_NAME}")
     articles = fetch_articles(hours=24, max_items=12)
     if not articles:
         raise RuntimeError("No AI articles fetched from RSS feeds.")
 
+    t0 = time.perf_counter()
     scripts_text = generate_scripts_with_gemini(articles)
+    print(f"[INFO] LLM: script text received ({len(scripts_text)} chars) in {time.perf_counter() - t0:.1f}s")
     send_telegram_message(scripts_text)
 
     stories = extract_stories_info(scripts_text, articles)
     if not stories:
         print("[WARN] Could not parse structured stories from Gemini output; skipping video rendering.")
         return
+    print(f"[INFO] Parsed {len(stories)} stories: {[st['title'] for st in stories]}")
 
     targets = stories if RENDER_ALL_STORIES else stories[:1]
     for idx, st in enumerate(targets, start=1):
+        t_story = time.perf_counter()
+        print(f"[INFO] Story {idx}/{len(targets)}: {st['title']} | {st['source_url']}")
         mp3_path = f"{TMP_DIR}/story_{idx}.mp3"
         srt_path = f"{TMP_DIR}/story_{idx}.srt"
         mp4_path = f"{TMP_DIR}/story_{idx}.mp4"
         try:
+            t0 = time.perf_counter()
             word_timings = generate_mp3(st["script"], mp3_path)
             duration = get_audio_duration(mp3_path)
+            print(
+                f"[INFO] TTS: {duration:.1f}s audio, {len(word_timings)} words, voice {TTS_VOICE} "
+                f"in {time.perf_counter() - t0:.1f}s"
+            )
             create_srt_from_script(st["script"], duration, srt_path)
             build_short_video_hybrid(
                 mp3_path=mp3_path,
@@ -45,6 +60,8 @@ def main() -> None:
             )
             caption = f"{st['title']}\n{st['source_url']}"
             send_telegram_video(mp4_path, caption=caption)
+            print(f"[INFO] Story {idx}/{len(targets)} done in {time.perf_counter() - t_story:.1f}s")
         finally:
             for p in (mp3_path, srt_path, mp4_path):
                 _safe_remove(p)
+    print(f"[INFO] Done: {len(targets)} video(s) in {time.perf_counter() - t_start:.1f}s")

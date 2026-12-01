@@ -14,6 +14,7 @@ import io
 import json
 import os
 import random
+import re
 import runpy
 import shutil
 import subprocess
@@ -310,7 +311,9 @@ def run_pipeline() -> dict:
     with open(ass, encoding="utf-8") as f:
         records.append(["ass_no_timings", f.read()])
     records.append(["parsed", extract_stories_info(GEMINI_TEXT, [{"link": "https://fallback/1"}])])
-    return {"records": norm(records), "stdout": norm(buf.getvalue().splitlines())}
+    # Thời gian chạy trong log ("in 3.2s") thay đổi mỗi lần nên không so
+    stdout = [re.sub(r"\bin \d+\.\d+s\b", "in <t>s", line) for line in buf.getvalue().splitlines()]
+    return {"records": norm(records), "stdout": norm(stdout)}
 
 
 def first_diff(old: dict, new: dict) -> str:

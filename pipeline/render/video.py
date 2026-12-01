@@ -2,9 +2,13 @@ import glob
 import os
 import random
 import subprocess
+import time
+
+from PIL import Image
 
 from pipeline.config import TMP_DIR
 from pipeline.images.pool import collect_photo_pool
+from pipeline.layout import _use_full_frame
 from pipeline.render.cards import create_fact_card, create_headline_card, create_styled_bg_image
 from pipeline.render.segment import render_image_segment
 from pipeline.subtitles import create_ass_from_script
@@ -144,11 +148,20 @@ def render_timeline(timeline: list[str], duration: float, card_path: str, run_id
     segment_mp4s: list[str] = []
     seg_dur = duration / len(timeline)
     seen_count: dict[str, int] = {}
+    t0 = time.perf_counter()
 
     for i, src_path in enumerate(timeline):
         seg_out = f"{TMP_DIR}/seg_{run_id}_{i}.mp4"
         repeat_idx = seen_count.get(src_path, 0)
         seen_count[src_path] = repeat_idx + 1
+        with Image.open(src_path) as im:
+            img_w, img_h = im.size
+        layout = "full" if _use_full_frame(img_w, img_h) else "blur-bg"
+        repeat_note = f", repeat #{repeat_idx + 1}" if repeat_idx else ""
+        print(
+            f"[INFO] Shot {i + 1}/{len(timeline)}: {os.path.basename(src_path)} "
+            f"{img_w}x{img_h} {layout} {seg_dur:.2f}s{repeat_note}"
+        )
         # Khi ảnh lặp lại, nhảy mode chênh hẳn (2 hoặc 3 bước) để đổi hẳn hướng zoom/lia
         mode_val = (i + repeat_idx * 2 + 1) % 5
         render_image_segment(
@@ -174,6 +187,7 @@ def render_timeline(timeline: list[str], duration: float, card_path: str, run_id
         ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list, "-c", "copy", merged_bg],
         check=True,
     )
+    print(f"[INFO] Rendered {len(timeline)} shots in {time.perf_counter() - t0:.1f}s")
     return merged_bg
 
 
@@ -215,9 +229,11 @@ def build_short_video_hybrid(
         facts = [f.strip() for f in (key_facts or []) if f and f.strip()][:2]
         photo_segments = target_segments - len(facts)
 
+        t0 = time.perf_counter()
         clean_photos = collect_photo_pool(
             article_url, scene_hints, story_context, photo_segments, run_id, temp_files
         )[:photo_segments]
+        print(f"[INFO] Collected {len(clean_photos)}/{photo_segments} photos in {time.perf_counter() - t0:.1f}s")
         if not clean_photos:
             fb_path = f"{TMP_DIR}/fb_0_{run_id}.jpg"
             create_styled_bg_image(fb_path, 0)
@@ -269,7 +285,13 @@ def build_short_video_hybrid(
             bgm_path=bgm_file,
             bgm_volume=0.06,
         )
+        t0 = time.perf_counter()
         subprocess.run(mux_cmd, check=True)
+        print(
+            f"[INFO] Video ready: {effective_dur:.1f}s, {os.path.getsize(out_mp4) / (1024 * 1024):.1f} MB, "
+            f"subtitles {'ass' if sub_filter.startswith('ass=') else 'srt'}, "
+            f"bgm {'on' if bgm_file else 'off'}, mux in {time.perf_counter() - t0:.1f}s"
+        )
     finally:
         for p in temp_files:
             _safe_remove(p)

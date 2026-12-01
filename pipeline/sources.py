@@ -38,6 +38,10 @@ def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
     for source_name, url in topic.RSS_FEEDS:
         try:
             parsed = feedparser.parse(url)
+            print(f"[INFO] RSS {source_name}: {len(parsed.entries)} entries")
+            if not parsed.entries:
+                reason = getattr(parsed, "bozo_exception", None) or "no error reported"
+                print(f"[WARN] RSS {source_name} empty (HTTP status {getattr(parsed, 'status', 'n/a')}, {reason})")
             for entry in parsed.entries[:8]:
                 title = clean_html(entry.get("title", ""))
                 link = (entry.get("link") or "").strip()
@@ -70,4 +74,7 @@ def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
         if len(unique_items) >= max_items:
             break
 
+    if not recent_items:
+        print(f"[WARN] No article in the last {hours}h, using latest entries instead")
+    print(f"[INFO] Articles: {len(unique_items)} selected ({len(recent_items)} from the last {hours}h)")
     return unique_items
