@@ -12,7 +12,7 @@ from pipeline.images.pool import collect_photo_pool
 from pipeline.layout import _use_full_frame
 from pipeline.render.cards import create_fact_card, create_headline_card, create_styled_bg_image
 from pipeline.render.segment import render_image_segment
-from pipeline.subtitles import create_ass_from_script
+from pipeline.subtitles import DANGLING_WORDS, create_ass_from_script
 from pipeline.utils import _make_run_id, _safe_remove, get_audio_duration
 
 
@@ -109,39 +109,103 @@ def build_ffmpeg_mux_cmd(
     ]
 
 
-def build_timeline(clean_photos: list[str], n_segments: int) -> list[str]:
-    """Xếp ảnh vào n_segments shot."""
-    n_photos = len(clean_photos)
+def build_timeline(
+    photos: list[tuple[str, int | None]], shot_durations: list[float], cards: dict[int, str], n_beats: int
+) -> list[str]:
+    """Gán file cho từng shot: shot card giữ card; shot còn lại lấy ảnh của VISUAL ứng với nhịp truyện lúc đó
+    (shot rơi vào phần thứ k/n_beats của video -> ảnh từ VISUAL thứ k); không có thì ảnh bài gốc / ảnh bù."""
+    total = sum(shot_durations) or 1.0
     timeline: list[str] = []
-
-    # Tráo thứ tự nhẹ theo từng lượt để tránh lặp y hệt chu kỳ 0-1-2-0-1-2
-    order_base = list(range(n_photos))
-    for idx_seg in range(n_segments):
-        cycle_idx = idx_seg // n_photos
-        pos_in_cycle = idx_seg % n_photos
-        shifted_idx = (pos_in_cycle + cycle_idx * 2) % n_photos
-        cand = clean_photos[order_base[shifted_idx]]
-        if timeline and cand == timeline[-1] and n_photos > 1:
-            cand = clean_photos[(shifted_idx + 1) % n_photos]
+    unused = list(range(len(photos)))
+    elapsed = 0.0
+    reuse = 0
+    for j, dur in enumerate(shot_durations):
+        mid = elapsed + dur / 2
+        elapsed += dur
+        if j in cards:
+            timeline.append(cards[j])
+            continue
+        beat = min(int(mid / total * n_beats), n_beats - 1) if n_beats else 0
+        tagged = [i for i in unused if photos[i][1] is not None]
+        untagged = [i for i in unused if photos[i][1] is None]
+        near = [i for i in tagged if abs(photos[i][1] - beat) <= 1]
+        pick = None
+        if near:
+            pick = min(near, key=lambda i: (abs(photos[i][1] - beat), photos[i][1]))
+        elif untagged:
+            pick = untagged[0]
+        elif tagged:
+            pick = min(tagged, key=lambda i: (abs(photos[i][1] - beat), photos[i][1]))
+        if pick is not None:
+            unused.remove(pick)
+            timeline.append(photos[pick][0])
+            continue
+        # Hết ảnh mới: dùng lại theo vòng, tránh trùng shot liền trước
+        cand = photos[reuse % len(photos)][0]
+        if timeline and cand == timeline[-1] and len(photos) > 1:
+            reuse += 1
+            cand = photos[reuse % len(photos)][0]
+        reuse += 1
         timeline.append(cand)
     return timeline
 
 
-def insert_fact_cards(
-    timeline: list[str],
-    facts: list[str],
-    clean_photos: list[str],
-    target_segments: int,
-    run_id: str,
-    temp_files: list[str],
-) -> None:
-    """Chèn tối đa 2 card chữ key fact: khoảng giữa và gần cuối video."""
+# Từ không mang nghĩa khi so key fact với câu đọc
+_FACT_STOP_WORDS = DANGLING_WORDS | {"they", "them", "it", "will", "now", "just", "says", "said", "you", "can", "has", "have"}
+
+
+def _content_stems(text: str) -> set[str]:
+    return {w[:5] for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2 and w not in _FACT_STOP_WORDS}
+
+
+def _sentences(word_timings: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
+    """(bắt đầu, kết thúc, nội dung) của từng câu trong lời đọc."""
+    spans: list[tuple[float, float, str]] = []
+    first = 0
+    for i, (_s, _e, word) in enumerate(word_timings):
+        if _SENTENCE_END_RE.search(word) or i == len(word_timings) - 1:
+            words = word_timings[first:i + 1]
+            spans.append((words[0][0], words[-1][1], " ".join(w for _a, _b, w in words)))
+            first = i + 1
+    return spans
+
+
+def pick_card_slots(facts: list[str], word_timings: list[tuple[float, float, str]], shot_durations: list[float]) -> list[int]:
+    """Đặt mỗi card vào shot trùng câu đang đọc có nhiều từ giống card nhất; tránh 2 shot đầu (hook + tiêu đề)
+    và tránh 2 card liền nhau. Không có mốc lời đọc thì đặt ở ~40% và ~75% video."""
+    n = len(shot_durations)
+    edges = [0.0]
+    for d in shot_durations:
+        edges.append(edges[-1] + d)
+    sentences = _sentences(word_timings)
+    fallback = [round(n * 0.4), round(n * 0.75)]
+    slots: list[int] = []
     for k, fact in enumerate(facts):
+        stems = _content_stems(fact)
+        best = max(sentences, key=lambda s: len(stems & _content_stems(s[2])), default=None)
+        ranked = [fallback[min(k, 1)]]
+        if best is not None and stems & _content_stems(best[2]):
+            def overlap(j: int, s0: float = best[0], s1: float = best[1]) -> float:
+                return max(0.0, min(edges[j + 1], s1) - max(edges[j], s0))
+            ranked = sorted((j for j in range(n) if overlap(j) > 0), key=lambda j: -overlap(j)) + ranked
+        ranked += list(range(n))
+        slot = next((j for j in ranked if 2 <= j < n and all(abs(j - s) > 1 for s in slots)), None)
+        if slot is not None:
+            slots.append(slot)
+    return slots
+
+
+def make_fact_cards(
+    facts: list[str], slots: list[int], bg_photos: list[str], run_id: str, temp_files: list[str]
+) -> dict[int, str]:
+    """Tạo ảnh card cho từng key fact, trả về {chỉ số shot: file card}."""
+    cards: dict[int, str] = {}
+    for k, (fact, slot) in enumerate(zip(facts, slots)):
         fact_path = f"{TMP_DIR}/fact_card_{run_id}_{k}.jpg"
-        create_fact_card(fact, fact_path, bg_path=clean_photos[k % len(clean_photos)])
+        create_fact_card(fact, fact_path, bg_path=bg_photos[k % len(bg_photos)])
         temp_files.append(fact_path)
-        pos = round(target_segments * (0.4 if k == 0 else 0.75))
-        timeline.insert(min(pos, len(timeline)), fact_path)
+        cards[slot] = fact_path
+    return cards
 
 
 # Shot ngắn/dài nhất, và khoảng được phép dời điểm cắt về chỗ ngắt câu
@@ -275,23 +339,25 @@ def build_short_video_hybrid(
         photo_segments = target_segments - len(facts)
 
         t0 = time.perf_counter()
-        clean_photos = collect_photo_pool(
+        photos = collect_photo_pool(
             article_url, scene_hints, story_context, photo_segments, run_id, temp_files
         )[:photo_segments]
-        print(f"[INFO] Collected {len(clean_photos)}/{photo_segments} photos in {time.perf_counter() - t0:.1f}s")
-        if not clean_photos:
+        print(f"[INFO] Collected {len(photos)}/{photo_segments} photos in {time.perf_counter() - t0:.1f}s")
+        if not photos:
             fb_path = f"{TMP_DIR}/fb_0_{run_id}.jpg"
             create_styled_bg_image(fb_path, 0)
             temp_files.append(fb_path)
-            clean_photos.append(fb_path)
+            photos.append((fb_path, None))
 
-        print(f"[INFO] Photo pool ({len(clean_photos)}): {[os.path.basename(x) for x in clean_photos]}")
+        pool_names = [os.path.basename(p) + ("" if v is None else f"[V{v + 1}]") for p, v in photos]
+        print(f"[INFO] Photo pool ({len(photos)}): {pool_names}")
 
-        timeline = build_timeline(clean_photos, photo_segments)
-        insert_fact_cards(timeline, facts, clean_photos, target_segments, run_id, temp_files)
-        print(f"[INFO] Key fact cards: {facts}")
+        shot_durations = plan_shot_durations(target_segments, duration, *_speech_boundaries(word_timings or []))
+        card_slots = pick_card_slots(facts, word_timings or [], shot_durations)
+        cards = make_fact_cards(facts, card_slots, [p for p, _v in photos], run_id, temp_files)
+        print(f"[INFO] Key fact cards: {[f'shot {s + 1}: {f}' for s, f in zip(card_slots, facts)]}")
 
-        shot_durations = plan_shot_durations(len(timeline), duration, *_speech_boundaries(word_timings or []))
+        timeline = build_timeline(photos, shot_durations, cards, n_beats=len(scene_hints))
         merged_bg = render_timeline(timeline, shot_durations, card_path, run_id, temp_files)
 
         bg_dur = get_audio_duration(merged_bg)

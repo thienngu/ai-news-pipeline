@@ -14,6 +14,9 @@ QUERY_STOP_WORDS = {
     "show", "showing", "shows", "with", "from", "the", "and", "for", "over", "into", "while",
     "close", "closeup", "well", "lit", "bright", "modern", "clean", "shot", "scene", "view",
     "angle", "wide", "side", "top",
+    # giới từ / tính từ chung chung làm trôi mất danh từ chính ("person scrolling through complex ...")
+    "through", "across", "around", "onto", "under", "near", "behind", "complex", "various", "multiple",
+    "different", "someone",
 }
 # Trạng từ đuôi -ly ("clearly", "quickly") làm query lệch; giữ lại vài danh từ đuôi -ly hay gặp
 LY_NOUNS = {"supply", "assembly", "family", "anomaly", "monopoly", "italy", "rally", "butterfly"}
@@ -25,14 +28,15 @@ def _is_query_word(w: str) -> bool:
     return not (w.endswith("ly") and len(w) > 4 and w not in LY_NOUNS)
 
 
-def build_stock_queries(scene_hints: list[str]) -> list[str]:
-    """3-4 từ có nghĩa của mỗi VISUAL (tối đa 6, giữ thứ tự), rồi tới query bù của chủ đề."""
-    hint_queries: list[str] = []
-    for hint in scene_hints[:6]:
+def build_stock_queries(scene_hints: list[str]) -> list[tuple[str, int | None]]:
+    """(query, chỉ số VISUAL): tối đa 5 từ có nghĩa của mỗi VISUAL (tối đa 6, giữ thứ tự),
+    rồi tới query bù của chủ đề (chỉ số None)."""
+    plan: list[tuple[str, int | None]] = []
+    for idx, hint in enumerate(scene_hints[:6]):
         hint_words = [w for w in re.findall(r"[a-z0-9]+", hint.lower()) if _is_query_word(w)]
         if len(hint_words) >= 2:
-            hint_queries.append(" ".join(hint_words[:4]))
-    return hint_queries + list(topic.STOCK_FALLBACK_QUERIES)
+            plan.append((" ".join(hint_words[:5]), idx))
+    return plan + [(q, None) for q in topic.STOCK_FALLBACK_QUERIES]
 
 
 def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = "", run_id: str = "") -> list[tuple[str, str]]:
