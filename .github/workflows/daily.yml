@@ -32,4 +32,6 @@ jobs:
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
           # Ra video cho cả 3 story để chọn cái tốt nhất mà đăng
           RENDER_ALL_STORIES: "true"
+          # In log ngay từng dòng (mặc định Python gom lại in một lượt, nhìn như bot bị treo)
+          PYTHONUNBUFFERED: "1"
         run: python bot.py

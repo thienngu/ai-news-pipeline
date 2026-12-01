@@ -1,4 +1,5 @@
 import base64
+import re
 import time
 
 import requests
@@ -15,6 +16,26 @@ GEMINI_ENDPOINT = (
 # Gemini quá tải (503) thường kéo dài cả phút nên giãn thời gian thử lại (5, 10, 20, 40, 60s)
 LLM_TIMEOUT_SECONDS = 150
 LLM_MAX_RETRIES = 6
+
+
+class GeminiQuotaExhausted(RuntimeError):
+    """Hết hạn mức theo ngày: thử lại trong lần chạy này chỉ tốn thời gian."""
+
+
+def _api_error_info(resp: requests.Response) -> tuple[str, float | None, bool]:
+    """Đọc lỗi Google trả về: (thông báo + tên hạn mức, số giây Google bảo chờ, có phải hạn mức theo ngày)."""
+    try:
+        err = resp.json().get("error") or {}
+    except ValueError:
+        return resp.text[:300], None, False
+    details = err.get("details") or []
+    quota_ids = [v.get("quotaId", "") for d in details for v in (d.get("violations") or [])]
+    retry_delay = next((d.get("retryDelay") for d in details if d.get("retryDelay")), "")
+    m = re.match(r"([\d.]+)s$", retry_delay)
+    message = (err.get("message") or "").strip()[:300]
+    if quota_ids:
+        message += f" [quota: {', '.join(quota_ids)}]"
+    return message, float(m.group(1)) if m else None, any("PerDay" in q for q in quota_ids)
 
 
 def generate_text(prompt: str, max_retries: int = LLM_MAX_RETRIES, images: list[bytes] | None = None) -> str:
@@ -43,12 +64,18 @@ def generate_text(prompt: str, max_retries: int = LLM_MAX_RETRIES, images: list[
     last_exc: Exception | None = None
 
     for attempt in range(1, max_retries + 1):
+        retry_after = None
         try:
             resp = requests.post(
                 f"{GEMINI_ENDPOINT}?key={GEMINI_API_KEY}",
                 json=payload,
                 timeout=LLM_TIMEOUT_SECONDS,
             )
+            if resp.status_code >= 400:
+                reason, retry_after, daily_quota = _api_error_info(resp)
+                print(f"[WARN] Gemini HTTP {resp.status_code}: {reason or '(no message)'}")
+                if daily_quota:
+                    raise GeminiQuotaExhausted(f"Gemini daily quota exhausted: {reason}")
             if resp.status_code in retryable_status:
                 raise requests.HTTPError(
                     f"{resp.status_code} Server Error for url: {GEMINI_ENDPOINT}",
@@ -86,6 +113,9 @@ def generate_text(prompt: str, max_retries: int = LLM_MAX_RETRIES, images: list[
                 raise
 
             sleep_sec = min(60, 5 * 2 ** (attempt - 1))
+            if retry_after:
+                # Hạn mức theo phút: Google báo chính xác cần chờ bao lâu
+                sleep_sec = min(retry_after + 1, 90)
             print(f"[WARN] Gemini attempt {attempt}/{max_retries} failed ({exc}). Retrying in {sleep_sec}s...")
             time.sleep(sleep_sec)
 
