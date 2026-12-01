@@ -13,7 +13,8 @@ topics/
 pipeline/
   main.py                   luồng chính
   config.py                 secrets/env, thông số khung hình
-  sources.py                lấy tin RSS
+  sources.py                lấy tin RSS (+ chữ thân bài gửi kèm cho LLM)
+  article_text.py           lấy chữ thân bài để LLM viết đúng nội dung bài, không chỉ dựa vào tóm tắt RSS
   llm.py                    gọi Gemini
   script_format.py          ghép prompt + parse output (STORY/TITLE/SCRIPT/VISUAL/KEY_FACT/SOURCE)
   tts.py                    giọng đọc edge-tts

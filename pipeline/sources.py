@@ -1,8 +1,10 @@
 import datetime
 from email.utils import parsedate_to_datetime
+from urllib.parse import urlparse
 
 import feedparser
 
+from pipeline.article_text import fetch_article_text
 from pipeline.utils import clean_html
 from topics import topic
 
@@ -77,4 +79,20 @@ def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
     if not recent_items:
         print(f"[WARN] No article in the last {hours}h, using latest entries instead")
     print(f"[INFO] Articles: {len(unique_items)} selected ({len(recent_items)} from the last {hours}h)")
+
+    # Gửi kèm chữ thân bài để LLM viết đúng nội dung; chỉ tải link cùng site với feed của nó
+    feed_urls = dict(topic.RSS_FEEDS)
+    for item in unique_items:
+        same_site = _same_site(item["link"], feed_urls.get(item["source"], ""))
+        item["article_text"] = fetch_article_text(item["link"]) if same_site else ""
+    with_text = [len(item["article_text"]) for item in unique_items if item["article_text"]]
+    avg_chars = sum(with_text) // len(with_text) if with_text else 0
+    print(f"[INFO] Article text: {len(with_text)}/{len(unique_items)} fetched (avg {avg_chars} chars)")
     return unique_items
+
+
+def _same_site(link: str, feed_url: str) -> bool:
+    """https và cùng tên miền chính với feed (vd www.theverge.com ~ theverge.com)."""
+    def site(url: str) -> str:
+        return ".".join((urlparse(url).hostname or "").lower().split(".")[-2:])
+    return urlparse(link).scheme == "https" and bool(site(link)) and site(link) == site(feed_url)

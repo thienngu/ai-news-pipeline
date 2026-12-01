@@ -50,18 +50,24 @@ def _largest_srcset(srcset: str) -> str:
     return best_url
 
 
+# Class CSS của khung thân bài (TechCrunch, The Verge, Hugging Face...) và của vùng cần bỏ qua; dùng chung cho lấy ảnh và lấy chữ
+ARTICLE_CONTENT_HINTS = (
+    "entry-content", "entry-body", "post-content", "article-body",
+    "article-content", "blog-content", "story-body",
+)
+ARTICLE_SKIP_HINTS = (
+    "recirc", "related", "author", "byline", "sidebar", "rail",
+    "footer", "newsletter", "comment", "promo", "advert",
+)
+HTML_VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+
 class _ArticleImageParser(HTMLParser):
     """Gom ảnh trong phần thân bài viết, bỏ ảnh tác giả / bài liên quan / quảng cáo."""
 
-    CONTENT_HINTS = (
-        "entry-content", "entry-body", "post-content", "article-body",
-        "article-content", "blog-content", "story-body",
-    )
-    SKIP_HINTS = (
-        "recirc", "related", "author", "byline", "sidebar", "rail",
-        "footer", "newsletter", "comment", "promo", "advert",
-    )
-    VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+    CONTENT_HINTS = ARTICLE_CONTENT_HINTS
+    SKIP_HINTS = ARTICLE_SKIP_HINTS
+    VOID_TAGS = HTML_VOID_TAGS
 
     def __init__(self) -> None:
         super().__init__()
