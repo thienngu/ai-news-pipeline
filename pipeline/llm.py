@@ -1,3 +1,4 @@
+import base64
 import time
 
 import requests
@@ -16,13 +17,19 @@ LLM_TIMEOUT_SECONDS = 150
 LLM_MAX_RETRIES = 6
 
 
-def generate_text(prompt: str, max_retries: int = LLM_MAX_RETRIES) -> str:
-    """Gọi Gemini, trả về text thô. Đổi sang AI khác: viết lại hàm này, giữ nguyên input/output."""
+def generate_text(prompt: str, max_retries: int = LLM_MAX_RETRIES, images: list[bytes] | None = None) -> str:
+    """Gọi Gemini, trả về text thô; images = ảnh JPEG gửi kèm, đánh nhãn "Image 1", "Image 2"... theo thứ tự.
+    Đổi sang AI khác: viết lại hàm này, giữ nguyên input/output."""
     if not GEMINI_API_KEY:
         raise ValueError("Missing GEMINI_API_KEY environment variable.")
 
+    parts: list[dict] = [{"text": prompt}]
+    for i, img in enumerate(images or [], start=1):
+        parts.append({"text": f"Image {i}:"})
+        parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(img).decode("ascii")}})
+
     payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
+        "contents": [{"parts": parts}],
         # Phần "suy nghĩ" của Gemini 2.5 bị tính chung vào giới hạn output: không giới hạn thì có lúc nó
         # tiêu gần hết token và script bị cắt giữa chừng. 3 story chỉ cần ~1500 token chữ.
         "generationConfig": {

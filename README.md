@@ -17,10 +17,12 @@ pipeline/
   article_text.py           lấy chữ thân bài để LLM viết đúng nội dung bài, không chỉ dựa vào tóm tắt RSS
   llm.py                    gọi Gemini
   script_format.py          ghép prompt + parse output (STORY/TITLE/SCRIPT/VISUAL/KEY_FACT/SOURCE)
+  fact_check.py             LLM đọc lại từng story so với bài gốc, sửa chỗ nói sai/nói quá
   tts.py                    giọng đọc edge-tts
   subtitles.py              phụ đề ASS/SRT
   layout.py                 quyết định ảnh phủ kín khung hay đặt trên nền mờ
-  images/                   article.py (ảnh bài gốc), stock.py (Unsplash/Pixabay), filters.py, pool.py
+  images/                   article.py (ảnh bài gốc), stock.py (Unsplash/Pixabay), filters.py, pool.py,
+                            relevance.py (Gemini xem ảnh stock, loại ảnh lạc đề / dễ gây hiểu lầm)
   render/                   cards.py (header, card chữ), segment.py (1 shot pan/zoom), video.py (ghép video)
   publish.py                gửi Telegram
 ```
@@ -34,7 +36,7 @@ pipeline/
 | Nguồn không phải RSS (API...) | Thêm hàm trong `pipeline/sources.py`, gọi trong `pipeline/main.py` |
 | Đổi giọng văn, cách chọn tin | `SCRIPT_BRIEF` trong file topic |
 | Nguồn được lấy ảnh bài gốc | `ARTICLE_IMAGE_DOMAINS` trong file topic (chỉ nguồn tự làm ảnh, tránh ảnh agency có bản quyền) |
-| Đổi AI viết script | `generate_text()` trong `pipeline/llm.py` (input prompt, output text) |
+| Đổi AI viết script | `generate_text()` trong `pipeline/llm.py` (input prompt + ảnh JPEG tùy chọn, output text) |
 | Đổi format output của AI | `SCRIPT_FORMAT_RULES` và `extract_stories_info()` trong `pipeline/script_format.py` (sửa cả hai) |
 | Đổi giọng đọc | env `TTS_VOICE` (1 giọng, hoặc nhiều giọng cách nhau dấu phẩy để luân phiên mỗi ngày), `TTS_RATE`, `TTS_PITCH`. Mặc định luân phiên Andrew (nam) / Ava (nữ) |
 | Chỉnh khung hình, zoom, giới hạn phóng ảnh | `pipeline/config.py` |

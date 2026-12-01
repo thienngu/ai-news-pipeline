@@ -1,0 +1,83 @@
+import io
+import os
+import re
+import time
+
+from PIL import Image
+
+from pipeline.llm import generate_text
+
+PHOTO_CHECK_PROMPT = """
+You are the photo editor for a vertical news video. Decide for each stock photo whether it can appear in this story's video.
+
+DROP a photo if any of these is true:
+- It has nothing to do with the story or its scene (a pregnancy test for "SAT test results", an icy branch for "a footnote in a PhD thesis").
+- It could embarrass or upset viewers next to this story: medical, sexual, weapons, violence, death, or protests and politics the story does not mention.
+- It shows a specific brand, product, building, landmark or real person the story does not mention, so viewers would think they are involved.
+- It is mostly text, a word collage or an abstract pattern with no clear subject.
+KEEP photos that fit their scene, and generic scenes that suit the story's subject (for a tech story: laptops, phones, code on screens, offices).
+
+STORY
+{story}
+
+IMAGES (the scene each image was found for)
+{scenes}
+
+Answer with one line per image and nothing else:
+<number>: KEEP
+<number>: DROP - <short reason>
+""".strip()
+
+
+def _thumbnail_jpeg(path: str, max_side: int = 512) -> bytes:
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        im.thumbnail((max_side, max_side))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=80)
+    return buf.getvalue()
+
+
+def drop_unrelated_photos(
+    photos: list[tuple[str, int | None]], scene_hints: list[str], story_context: str
+) -> list[tuple[str, int | None]]:
+    """Gemini xem ảnh stock và loại ảnh lạc đề / dễ gây hiểu lầm mà bộ lọc theo tag không thấy được.
+    Lỗi gọi Gemini thì giữ nguyên ảnh để vẫn ra video."""
+    if not photos:
+        return photos
+    scenes = "\n".join(
+        f"{i}: {scene_hints[v] if v is not None and v < len(scene_hints) else 'general filler'}"
+        for i, (_p, v) in enumerate(photos, start=1)
+    )
+    t0 = time.perf_counter()
+    try:
+        reply = generate_text(
+            PHOTO_CHECK_PROMPT.format(story=story_context, scenes=scenes),
+            images=[_thumbnail_jpeg(p) for p, _v in photos],
+        )
+    except Exception as exc:
+        print(f"[WARN] Photo check failed ({type(exc).__name__}: {exc}); keeping all {len(photos)} photos")
+        return photos
+
+    verdicts = {
+        int(m.group(1)): (m.group(2).upper(), m.group(3).strip())
+        for m in re.finditer(
+            r"^[^\w\n]*(?:image[ \t]*)?(\d+)[^\w\n]+(KEEP|DROP)\b[^\w\n]*(.*)$", reply, flags=re.MULTILINE | re.IGNORECASE
+        )
+    }
+    kept, dropped = [], []
+    for i, (p, v) in enumerate(photos, start=1):
+        verdict, reason = verdicts.get(i, ("KEEP", ""))
+        if verdict == "DROP":
+            tag = "" if v is None else f"[V{v + 1}]"
+            dropped.append(f"{os.path.basename(p)}{tag}: {reason or 'no reason given'}")
+        else:
+            kept.append((p, v))
+    missing = sum(1 for i in range(1, len(photos) + 1) if i not in verdicts)
+    print(
+        f"[INFO] Photo check: kept {len(kept)}/{len(photos)} stock photos in {time.perf_counter() - t0:.1f}s"
+        + (f" ({missing} without a verdict, kept)" if missing else "")
+    )
+    for line in dropped:
+        print(f"[INFO]   - dropped {line}")
+    return kept
