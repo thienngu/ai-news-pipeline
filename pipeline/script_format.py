@@ -18,10 +18,12 @@ SCRIPT:
 
 VISUAL_1: <Hook scene>
 VISUAL_2: <Incident/claim scene>
-VISUAL_3: <Response/update scene>
-VISUAL_4: <Practical workflow/takeaway scene>
-KEY_FACT_1: <Short on-screen fact, max 8 words>
-KEY_FACT_2: <Optional second fact, max 8 words>
+VISUAL_3: <Key detail scene>
+VISUAL_4: <Response/update scene>
+VISUAL_5: <Impact scene>
+VISUAL_6: <Practical workflow/takeaway scene>
+KEY_FACT_1: <Concrete on-screen fact, max 8 words>
+KEY_FACT_2: <Optional second concrete fact, max 8 words; omit this line if there is none>
 SOURCE: <Source URL>
 """
 

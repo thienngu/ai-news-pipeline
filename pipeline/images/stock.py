@@ -15,16 +15,21 @@ QUERY_STOP_WORDS = {
     "close", "closeup", "well", "lit", "bright", "modern", "clean", "shot", "scene", "view",
     "angle", "wide", "side", "top",
 }
+# Trạng từ đuôi -ly ("clearly", "quickly") làm query lệch; giữ lại vài danh từ đuôi -ly hay gặp
+LY_NOUNS = {"supply", "assembly", "family", "anomaly", "monopoly", "italy", "rally", "butterfly"}
+
+
+def _is_query_word(w: str) -> bool:
+    if len(w) <= 2 or w in topic.BAD_VISUAL_TAGS or w in QUERY_STOP_WORDS:
+        return False
+    return not (w.endswith("ly") and len(w) > 4 and w not in LY_NOUNS)
 
 
 def build_stock_queries(scene_hints: list[str]) -> list[str]:
-    """3-4 từ có nghĩa của mỗi VISUAL (giữ thứ tự), rồi tới query bù của chủ đề."""
+    """3-4 từ có nghĩa của mỗi VISUAL (tối đa 6, giữ thứ tự), rồi tới query bù của chủ đề."""
     hint_queries: list[str] = []
-    for hint in scene_hints[:4]:
-        hint_words = [
-            w for w in re.findall(r"[a-z0-9]+", hint.lower())
-            if len(w) > 2 and w not in topic.BAD_VISUAL_TAGS and w not in QUERY_STOP_WORDS
-        ]
+    for hint in scene_hints[:6]:
+        hint_words = [w for w in re.findall(r"[a-z0-9]+", hint.lower()) if _is_query_word(w)]
         if len(hint_words) >= 2:
             hint_queries.append(" ".join(hint_words[:4]))
     return hint_queries + list(topic.STOCK_FALLBACK_QUERIES)

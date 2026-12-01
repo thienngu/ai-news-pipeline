@@ -27,17 +27,19 @@ CORE WRITING RULES:
 1. Hook (~3s): Open immediately with a concrete user/developer pain point, sharp conflict, or real incident—never a stiff headline summary.
 2. Body: Cover what happened/was claimed and how the company or key players responded, using plain spoken English and natural contractions.
 3. Ending: Close with ONE concrete, practical takeaway or workflow move for developers or users (e.g., when to test/switch models, how to handle rate limits/guardrails, or what changes day-to-day). Do NOT end with a question or grand sweeping clichés.
-4. Pacing & visuals: Keep each script around 85-105 words with no emojis, symbols, or parentheses. Provide 4 distinct real-world photography/scene cues (VISUAL_1 to VISUAL_4) matching the exact brand/tool and progressing across the story arc (hook, incident, response, practical takeaway).
-5. On-screen key facts: Provide 1-2 KEY_FACT lines (never more than 2). Each is a short text card of max 8 words stating one concrete fact or number that the articles actually report. No hype, no questions, no emojis, and do not repeat the title.
+4. Pacing & visuals: Keep each script around 85-105 words with no emojis, symbols, or parentheses. Provide 6 distinct real-world photography/scene cues (VISUAL_1 to VISUAL_6), one per beat of the story arc (hook, incident, key detail, response, impact, practical takeaway). Each cue is a concrete, photographable scene of 4-8 words that starts with its main subject (person, device, object or place) and stays about this story; show the exact brand/tool only where it would appear in a real photo (logo on a device, app on a screen). Avoid generic filler like a random developer desk unless the story is about developers.
+5. On-screen key facts: Provide 1-2 KEY_FACT lines (never more than 2). Each is a short text card of max 8 words stating one concrete fact that the articles actually report, and it must contain a number, a named company/product/person, or a specific action. Vague lines such as "Followed criticism and investigation" are not allowed; if the articles support only one concrete fact, output only KEY_FACT_1. No hype, no questions, no emojis, and do not repeat the title.
 
 EXAMPLE OF TONE & STRUCTURE:
 TITLE: Devs Say Guardrails Are Breaking Code Reviews
 SCRIPT:
 Devs are complaining that aggressive safety filters are turning routine code reviews into a brick wall. Several users reported getting false refusals on security and auth snippets this week. The vendor says it's tuning classifiers to cut false positives while keeping abuse blocks intact. If you hit a false block today, split the prompt around the sensitive snippet or run a local check before shipping.
-VISUAL_1: Well-lit developer desk with dual monitors showing code and terminal
-VISUAL_2: Close-up of hands typing on mechanical keyboard in bright studio
-VISUAL_3: Modern software engineering office team discussing screen at desk
-VISUAL_4: Laptop on clean wooden desk showing documentation and code diff
+VISUAL_1: Frustrated developer staring at refusal message on laptop
+VISUAL_2: Security code review open on dual monitors
+VISUAL_3: Login authentication code highlighted in editor
+VISUAL_4: Engineers discussing classifier results in meeting room
+VISUAL_5: Warning dialog blocking request on computer screen
+VISUAL_6: Developer running local tests in terminal
 KEY_FACT_1: False refusals hit security and auth snippets
 KEY_FACT_2: Vendor is retuning its safety classifiers
 SOURCE: https://example.com/post
