@@ -10,9 +10,13 @@ GEMINI_ENDPOINT = (
     "https://generativelanguage.googleapis.com/v1beta/models/"
     "gemini-2.5-flash:generateContent"
 )
+# Prompt kèm chữ thân bài + phần "suy nghĩ" của model có thể mất hơn 60s;
+# Gemini quá tải (503) thường kéo dài cả phút nên giãn thời gian thử lại (5, 10, 20, 40, 60s)
+LLM_TIMEOUT_SECONDS = 150
+LLM_MAX_RETRIES = 6
 
 
-def generate_text(prompt: str, max_retries: int = 4) -> str:
+def generate_text(prompt: str, max_retries: int = LLM_MAX_RETRIES) -> str:
     """Gọi Gemini, trả về text thô. Đổi sang AI khác: viết lại hàm này, giữ nguyên input/output."""
     if not GEMINI_API_KEY:
         raise ValueError("Missing GEMINI_API_KEY environment variable.")
@@ -33,7 +37,7 @@ def generate_text(prompt: str, max_retries: int = 4) -> str:
             resp = requests.post(
                 f"{GEMINI_ENDPOINT}?key={GEMINI_API_KEY}",
                 json=payload,
-                timeout=60,
+                timeout=LLM_TIMEOUT_SECONDS,
             )
             if resp.status_code in retryable_status:
                 raise requests.HTTPError(
@@ -62,7 +66,7 @@ def generate_text(prompt: str, max_retries: int = 4) -> str:
             if not is_retryable or attempt == max_retries:
                 raise
 
-            sleep_sec = 2 ** attempt
+            sleep_sec = min(60, 5 * 2 ** (attempt - 1))
             print(f"[WARN] Gemini attempt {attempt}/{max_retries} failed ({exc}). Retrying in {sleep_sec}s...")
             time.sleep(sleep_sec)
 
@@ -71,5 +75,5 @@ def generate_text(prompt: str, max_retries: int = 4) -> str:
     raise RuntimeError("Unexpected failure in generate_text.")
 
 
-def generate_scripts_with_gemini(articles: list[dict], max_retries: int = 4) -> str:
+def generate_scripts_with_gemini(articles: list[dict], max_retries: int = LLM_MAX_RETRIES) -> str:
     return clean_telegram_text(generate_text(build_script_prompt(articles), max_retries=max_retries))
