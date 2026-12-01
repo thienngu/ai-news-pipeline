@@ -1,9 +1,7 @@
 name: Daily AI News Script Bot
 
 on:
-  schedule:
-    # Chạy 00:00 UTC hàng ngày = 07:00 sáng giờ Việt Nam (UTC+7)
-    - cron: "0 0 * * *"
+  # Chạy tay mỗi sáng (Actions -> Run workflow); lịch tự động 00:00 UTC hay bị GitHub xếp hàng trễ vài tiếng
   workflow_dispatch: {}
 
 jobs:
@@ -32,5 +30,6 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           TTS_VOICE: ${{ secrets.TTS_VOICE }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
-          RENDER_ALL_STORIES: "false"
+          # Ra video cho cả 3 story để chọn cái tốt nhất mà đăng
+          RENDER_ALL_STORIES: "true"
         run: python bot.py
