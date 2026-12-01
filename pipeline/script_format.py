@@ -42,6 +42,20 @@ def clean_telegram_text(text: str) -> str:
     return text.strip()
 
 
+def format_stories(stories: list[dict]) -> str:
+    """Story đã kiểm tra -> văn bản gửi Telegram (cùng format với output LLM, thêm dòng FACT-CHECK)."""
+    blocks = []
+    for i, st in enumerate(stories, start=1):
+        lines = [f"STORY {i}", f"TITLE: {st['title']}", "", "SCRIPT:", st["script"], ""]
+        lines += [f"VISUAL_{k}: {v}" for k, v in enumerate(st.get("visuals") or [], start=1)]
+        lines += [f"KEY_FACT_{k}: {f}" for k, f in enumerate(st.get("key_facts") or [], start=1)]
+        lines.append(f"SOURCE: {st['source_url']}")
+        if st.get("fact_check"):
+            lines.append(f"FACT-CHECK: {st['fact_check']}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
 def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict]:
     results = []
     blocks = re.split(r"(?=^STORY\s+\d+\b)", formatted_text.strip(), flags=re.MULTILINE)

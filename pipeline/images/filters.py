@@ -27,9 +27,18 @@ def _is_suspect_image_url(img_url_or_text: str, story_context: str = "") -> bool
     return False
 
 
+# Ảnh nhạy cảm, dễ gây phản cảm khi ghép với tin tức bất kỳ (vd lính cầm súng, đài tưởng niệm Holocaust)
+SENSITIVE_VISUAL_TAGS = {
+    "military", "soldier", "soldiers", "army", "troops", "marine", "marines", "weapon", "weapons", "gun", "guns",
+    "rifle", "rifles", "firearm", "firearms", "ammunition", "war", "warfare", "combat", "battle", "tank", "missile",
+    "bomb", "explosion", "terror", "terrorism", "memorial", "holocaust", "cemetery", "grave", "graves", "tomb",
+    "funeral", "coffin", "mourning", "blood", "injury", "wounded", "corpse", "prison", "jail",
+}
+
+
 def _has_bad_visual_tag(tags_or_text: str) -> bool:
     tokens = set(re.findall(r"[a-z0-9-]+", (tags_or_text or "").lower()))
-    return bool(tokens & topic.BAD_VISUAL_TAGS)
+    return bool(tokens & (topic.BAD_VISUAL_TAGS | SENSITIVE_VISUAL_TAGS))
 
 
 def _is_low_detail_or_blank(img: Image.Image) -> bool:

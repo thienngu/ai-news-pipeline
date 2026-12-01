@@ -1,10 +1,11 @@
 import time
 
 from pipeline.config import RENDER_ALL_STORIES, TMP_DIR, TTS_VOICE
+from pipeline.fact_check import review_story
 from pipeline.llm import generate_scripts_with_gemini
 from pipeline.publish import send_telegram_message, send_telegram_video, send_youtube_post_draft
 from pipeline.render.video import build_short_video_hybrid
-from pipeline.script_format import extract_stories_info
+from pipeline.script_format import extract_stories_info, format_stories
 from pipeline.sources import fetch_articles
 from pipeline.subtitles import create_srt_from_script
 from pipeline.tts import generate_mp3
@@ -22,15 +23,20 @@ def main() -> None:
     t0 = time.perf_counter()
     scripts_text = generate_scripts_with_gemini(articles)
     print(f"[INFO] LLM: script text received ({len(scripts_text)} chars) in {time.perf_counter() - t0:.1f}s")
-    send_telegram_message(scripts_text)
 
     stories = extract_stories_info(scripts_text, articles)
     if not stories:
+        send_telegram_message(scripts_text)
         print("[WARN] Could not parse structured stories from Gemini output; skipping video rendering.")
         return
     print(f"[INFO] Parsed {len(stories)} stories: {[st['title'] for st in stories]}")
 
     targets = stories if RENDER_ALL_STORIES else stories[:1]
+    # LLM đọc lại từng story so với bài gốc trước khi làm video; Telegram nhận bản đã kiểm tra
+    t0 = time.perf_counter()
+    targets = [review_story(st, articles) for st in targets]
+    print(f"[INFO] Fact-check done in {time.perf_counter() - t0:.1f}s")
+    send_telegram_message(format_stories(targets))
     for idx, st in enumerate(targets, start=1):
         t_story = time.perf_counter()
         print(f"[INFO] Story {idx}/{len(targets)}: {st['title']} | {st['source_url']}")

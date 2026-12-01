@@ -1,0 +1,93 @@
+import re
+
+from pipeline.llm import generate_text
+from pipeline.script_format import extract_stories_info
+
+REVIEW_PROMPT = """
+You are a strict fact-checker and editor for a short news video. Compare the DRAFT with the ARTICLE.
+
+Fix only these problems:
+- A claim in TITLE, SCRIPT or KEY_FACT that the ARTICLE does not state.
+- Overstated certainty, scope or defaults (an opt-out setting described as something that "won't happen anymore", "may have" turned into "did").
+- A missing hedge or attribution the ARTICLE uses ("may have", "reportedly", "the company says").
+- A cause or link the ARTICLE does not state ("breached by AI" when attackers only may have used AI tools).
+- A first sentence that is speculation or a rhetorical teaser instead of a concrete fact from the ARTICLE.
+- An ending that is not one concrete action the viewer can take.
+
+Keep everything else exactly as it is: same voice, short spoken sentences, contractions, and length within 10 words of the draft. Never add facts that are not in the ARTICLE. If nothing needs fixing, return the draft unchanged.
+
+Output exactly this, in plain text with no Markdown:
+VERDICT: OK or FIXED
+CHANGE: <one line per change; omit when OK>
+TITLE: <title>
+SCRIPT:
+<script>
+KEY_FACT_1: <fact>
+KEY_FACT_2: <optional second fact>
+
+ARTICLE
+Title: {article_title}
+Summary: {article_summary}
+Text:
+{article_text}
+
+DRAFT
+TITLE: {title}
+SCRIPT:
+{script}
+{key_facts}
+""".strip()
+
+
+def _find_article(source_url: str, articles: list[dict]) -> dict | None:
+    def norm(url: str) -> str:
+        return url.split("?", 1)[0].rstrip("/").lower()
+    return next((a for a in articles if norm(a.get("link", "")) == norm(source_url)), None)
+
+
+def review_story(story: dict, articles: list[dict]) -> dict:
+    """Gemini đọc lại 1 story so với chữ thân bài và sửa chỗ sai/nói quá; lỗi hoặc kết quả bất thường thì giữ bản gốc."""
+    article = _find_article(story["source_url"], articles)
+    if not article or not (article.get("article_text") or article.get("summary")):
+        print(f"[WARN] Fact-check skipped for {story['title']!r}: source article text not found")
+        return {**story, "fact_check": "SKIPPED (no article text)"}
+
+    prompt = REVIEW_PROMPT.format(
+        article_title=article.get("title", ""),
+        article_summary=article.get("summary", ""),
+        article_text=article.get("article_text") or "(not available)",
+        title=story["title"],
+        script=story["script"],
+        key_facts="\n".join(f"KEY_FACT_{k}: {f}" for k, f in enumerate(story.get("key_facts") or [], 1)),
+    )
+    try:
+        reply = generate_text(prompt)
+    except Exception as exc:
+        print(f"[WARN] Fact-check failed for {story['title']!r} ({type(exc).__name__}); keeping the draft")
+        return {**story, "fact_check": "FAILED (kept draft)"}
+
+    verdict = re.search(r"^VERDICT:\s*(OK|FIXED)\b", reply, flags=re.MULTILINE | re.IGNORECASE)
+    changes = [m.group(1).strip() for m in re.finditer(r"^CHANGE:\s*(.+)$", reply, flags=re.MULTILINE)]
+    # Dùng lại parser chính; SOURCE thêm vào để đánh dấu story đầy đủ
+    parsed = extract_stories_info(f"STORY 1\n{reply}\nSOURCE: {story['source_url']}", articles)
+    old_words = len(story["script"].split())
+    new_words = len(parsed[0]["script"].split()) if parsed else 0
+    if not verdict or not parsed or new_words < old_words * 0.6:
+        print(f"[WARN] Fact-check reply for {story['title']!r} looks malformed; keeping the draft")
+        return {**story, "fact_check": "FAILED (kept draft)"}
+
+    if verdict.group(1).upper() == "OK":
+        print(f"[INFO] Fact-check {story['title']!r}: OK")
+        return {**story, "fact_check": "OK"}
+
+    fixed = parsed[0]
+    print(f"[INFO] Fact-check {story['title']!r}: FIXED ({len(changes)} change(s)) -> {fixed['title']!r}")
+    for change in changes:
+        print(f"[INFO]   - {change}")
+    return {
+        **story,
+        "title": fixed["title"],
+        "script": fixed["script"],
+        "key_facts": fixed["key_facts"],
+        "fact_check": "FIXED: " + "; ".join(changes) if changes else "FIXED",
+    }

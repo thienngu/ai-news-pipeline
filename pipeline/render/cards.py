@@ -58,15 +58,16 @@ def create_headline_card(title_text: str, out_png: str) -> None:
     draw = ImageDraw.Draw(card)
     draw.rectangle([0, 0, 10, height], fill=(56, 189, 248, 255))
 
-    short_title = re.sub(r"\s+", " ", title_text).strip()
-    if len(short_title) > 34:
-        trimmed = short_title[:34].rsplit(" ", 1)[0].strip(" :?-—")
-        short_title = trimmed or short_title[:32].rstrip() + "..."
+    # Luôn hiện đủ tiêu đề (cắt chữ làm đổi nghĩa: "College Board Says AI Helped"); dài thì thu nhỏ chữ cho vừa 2 dòng
+    title = re.sub(r"\s+", " ", title_text).strip()
+    for size in (30, 27, 24, 21):
+        font = _load_font(size, bold=True)
+        lines = _wrap_text_lines(draw, title, font, max_w=width - 72, max_lines=3)
+        if len(lines) <= 2:
+            break
+    lines = lines[:2]
 
-    font = _load_font(30, bold=True)
-    lines = _wrap_text_lines(draw, short_title, font, max_w=width - 72, max_lines=2)
-
-    line_height = 36
+    line_height = size + 6
     total_text_h = len(lines) * line_height
     y_start = (height - total_text_h) // 2 - 1
 
