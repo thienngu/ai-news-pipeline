@@ -1,3 +1,4 @@
+import datetime
 import os
 
 
@@ -7,7 +8,17 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "").strip()
 UNSPLASH_ACCESS_KEY = os.environ.get("UNSPLASH_ACCESS_KEY", "").strip()
 
-TTS_VOICE = os.environ.get("TTS_VOICE", "en-US-GuyNeural").strip()
+# Giọng đang thử nghiệm: nam (Andrew) và nữ (Ava), luân phiên theo ngày để so sánh retention
+DEFAULT_TTS_VOICES = ["en-US-AndrewMultilingualNeural", "en-US-AvaMultilingualNeural"]
+
+
+def _pick_voice(raw: str, day: int) -> str:
+    """TTS_VOICE là 1 giọng hoặc danh sách cách nhau dấu phẩy; nhiều giọng thì mỗi ngày (UTC) dùng 1 giọng."""
+    voices = [v.strip() for v in raw.split(",") if v.strip()] or DEFAULT_TTS_VOICES
+    return voices[day % len(voices)]
+
+
+TTS_VOICE = _pick_voice(os.environ.get("TTS_VOICE", ""), datetime.datetime.now(datetime.timezone.utc).date().toordinal())
 TTS_RATE = os.environ.get("TTS_RATE", "+5%").strip()
 TTS_PITCH = os.environ.get("TTS_PITCH", "+0Hz").strip()
 RENDER_ALL_STORIES = os.environ.get("RENDER_ALL_STORIES", "false").strip().lower() == "true"

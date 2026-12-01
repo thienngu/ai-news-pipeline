@@ -58,7 +58,8 @@ def main() -> None:
                 word_timings=word_timings,
                 key_facts=st.get("key_facts"),
             )
-            caption = f"{st['title']}\n{st['source_url']}"
+            # Ghi giọng vào caption Telegram để biết video đăng lên thuộc nhóm thử nghiệm giọng nào
+            caption = f"{st['title']}\n{st['source_url']}\nVoice: {TTS_VOICE}"
             send_telegram_video(mp4_path, caption=caption)
             print(f"[INFO] Story {idx}/{len(targets)} done in {time.perf_counter() - t_story:.1f}s")
         finally:

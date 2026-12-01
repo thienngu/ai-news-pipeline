@@ -36,7 +36,7 @@ pipeline/
 | Nguồn được lấy ảnh bài gốc | `ARTICLE_IMAGE_DOMAINS` trong file topic (chỉ nguồn tự làm ảnh, tránh ảnh agency có bản quyền) |
 | Đổi AI viết script | `generate_text()` trong `pipeline/llm.py` (input prompt, output text) |
 | Đổi format output của AI | `SCRIPT_FORMAT_RULES` và `extract_stories_info()` trong `pipeline/script_format.py` (sửa cả hai) |
-| Đổi giọng đọc | env `TTS_VOICE`, `TTS_RATE`, `TTS_PITCH` |
+| Đổi giọng đọc | env `TTS_VOICE` (1 giọng, hoặc nhiều giọng cách nhau dấu phẩy để luân phiên mỗi ngày), `TTS_RATE`, `TTS_PITCH`. Mặc định luân phiên Andrew (nam) / Ava (nữ) |
 | Chỉnh khung hình, zoom, giới hạn phóng ảnh | `pipeline/config.py` |
 | Thêm nơi đăng video | `pipeline/publish.py`, gọi trong `pipeline/main.py` |
 
