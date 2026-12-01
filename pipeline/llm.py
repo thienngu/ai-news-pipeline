@@ -23,9 +23,12 @@ def generate_text(prompt: str, max_retries: int = LLM_MAX_RETRIES) -> str:
 
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
+        # Phần "suy nghĩ" của Gemini 2.5 bị tính chung vào giới hạn output: không giới hạn thì có lúc nó
+        # tiêu gần hết token và script bị cắt giữa chừng. 3 story chỉ cần ~1500 token chữ.
         "generationConfig": {
             "temperature": 0.55,
-            "maxOutputTokens": 4096,
+            "maxOutputTokens": 8192,
+            "thinkingConfig": {"thinkingBudget": 1024},
         },
     }
 
@@ -50,6 +53,15 @@ def generate_text(prompt: str, max_retries: int = LLM_MAX_RETRIES) -> str:
             candidates = data.get("candidates") or []
             if not candidates:
                 raise RuntimeError(f"Gemini returned no candidates: {data}")
+
+            finish = candidates[0].get("finishReason", "?")
+            usage = data.get("usageMetadata") or {}
+            print(
+                f"[INFO] LLM: finish={finish}, thinking={usage.get('thoughtsTokenCount', 0)} tokens, "
+                f"output={usage.get('candidatesTokenCount', 0)} tokens"
+            )
+            if finish == "MAX_TOKENS":
+                print("[WARN] LLM output hit the token limit; incomplete stories will be skipped")
 
             parts = candidates[0].get("content", {}).get("parts", [])
             text = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()

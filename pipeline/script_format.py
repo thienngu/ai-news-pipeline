@@ -78,9 +78,11 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
         ][:2]
 
         source_match = re.search(r"^SOURCE:\s*(https?://\S+)", block, flags=re.MULTILINE)
-        source_url = source_match.group(1).strip() if source_match else ""
-        if not source_url and idx - 1 < len(articles):
-            source_url = articles[idx - 1].get("link", "")
+        if not source_match:
+            # SOURCE là dòng cuối mỗi story: thiếu nó nghĩa là output bị cắt giữa chừng -> không render story dở dang
+            print(f"[WARN] Skipping {title!r}: no SOURCE line (LLM output likely cut off)")
+            continue
+        source_url = source_match.group(1).strip()
 
         if script_body:
             results.append(
