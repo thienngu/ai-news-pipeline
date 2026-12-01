@@ -36,7 +36,9 @@ CORE WRITING RULES:
 Spoken rhythm (the script is read by a text-to-speech voice that cannot add emphasis by itself): most sentences 6-14 words, never more than 20. Create emphasis with short punchy lines, contrasts and an occasional question break ("And the only way out?"), not with adjectives or hype. Use periods, question marks and dashes for pauses; no semicolons, parentheses or lists. Prefer everyday words over corporate jargon (say "separate", not "decouple"; "use", not "leverage").
 4. Pacing & visuals: Keep each script around 85-105 words with no emojis, symbols, or parentheses. Provide 6 distinct real-world photography/scene cues (VISUAL_1 to VISUAL_6), one per beat of the story arc (hook, incident, key detail, response, impact, practical takeaway). Each cue is a concrete, photographable scene of 4-8 words that starts with its main subject (person, device, object or place) and stays about this story. Every cue must be a photo that plausibly exists on stock sites like Unsplash or Pixabay: everyday people, places, objects and devices. A big brand may appear only the way it does in everyday photos (Google homepage on a laptop, Android phone in hand); never ask for a specific article, blog post, announcement, document, small-company or law-firm logo, or exact app/settings screen, because stock sites do not have them (write "Person reading tech news on laptop", not "Google blog post announcing the change"). Avoid generic filler like a random developer desk unless the story is about developers.
 5. On-screen key facts: Provide 1-2 KEY_FACT lines (never more than 2). Each is a short text card of max 8 words stating one concrete fact that the articles actually report, and it must contain a number, a named company/product/person, or a specific action. Vague lines such as "Followed criticism and investigation" are not allowed; if the articles support only one concrete fact, output only KEY_FACT_1. No hype, no questions, no emojis, and do not repeat the title.
-6. Accuracy: Every claim in SCRIPT and KEY_FACT must be stated in that article's article_text (use summary only when article_text is empty). Do not add numbers, dates, quotes, motives or background the article does not state; if a detail is unclear, leave it out. Prefer stories whose article_text is not empty.
+6. Accuracy: Every claim in TITLE, SCRIPT and KEY_FACT must be stated in that article's article_text (use summary only when article_text is empty). Do not add numbers, dates, quotes, motives or background the article does not state; if a detail is unclear, leave it out. Prefer stories whose article_text is not empty.
+7. Keep the article's certainty: if it says "may have", "reportedly", "allegedly", "could", or that someone "says" or "claims" something, keep that hedge and name who said it ("the College Board says the attacker may have used AI tools"). Never turn a possibility, allegation or company claim into a plain fact.
+8. Title and hook must be literally true: they may be punchy but not stretch the facts. Do not overstate scope or defaults (a new opt-out setting is not "won't use your data anymore"), do not imply causes the article does not state ("breached by AI" when attackers only may have used AI tools), and use "you/your" only when the viewer is plausibly affected.
 
 EXAMPLE OF TONE & STRUCTURE:
 TITLE: Devs Say Guardrails Are Breaking Code Reviews
@@ -128,6 +130,13 @@ SUSPECT_IMAGE_TOKENS = (
     "nuclear", "warning", "cartoon", "comic", "meme", "avatar", "logo-only",
     "illustration", "vector", "3d-render", "3d_render", "clipart", "mascot", "robot",
     "graffiti", "street-art", "poster", "signage", "bio-hazard", "hazard-symbol",
+)
+
+
+# Sản phẩm/thương hiệu: ảnh stock có tên một sản phẩm mà câu chuyện không nhắc tới thì bị loại
+PRODUCT_BRANDS = (
+    "deepseek", "chatgpt", "openai", "gemini", "bard", "claude", "anthropic", "copilot", "midjourney",
+    "perplexity", "grok", "llama", "mistral", "siri", "alexa", "cortana",
 )
 
 

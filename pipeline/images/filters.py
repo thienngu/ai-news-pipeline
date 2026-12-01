@@ -17,6 +17,13 @@ def _is_suspect_image_url(img_url_or_text: str, story_context: str = "") -> bool
             if any(bad in low for bad in forbidden_list):
                 return True
 
+    # Ảnh mang tên sản phẩm mà câu chuyện không nhắc tới (vd app DeepSeek trong tin về ARTEX)
+    # khiến người xem tưởng sản phẩm đó liên quan
+    for brand in topic.PRODUCT_BRANDS:
+        pattern = rf"\b{re.escape(brand)}\b"
+        if re.search(pattern, low) and not re.search(pattern, ctx_low):
+            return True
+
     return False
 
 
