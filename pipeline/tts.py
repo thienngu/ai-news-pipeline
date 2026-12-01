@@ -2,6 +2,7 @@ import asyncio
 import difflib
 import os
 import re
+import subprocess
 
 import edge_tts
 
@@ -102,9 +103,26 @@ def align_script_words(script_text: str, spoken: list[tuple[float, float, str]])
     return [(starts[k], max(ends[k], starts[k] + 0.05), words[k]) for k in range(n)]
 
 
+# Giọng bắt đầu sau 0.4s: tai nghe Bluetooth / trình phát trên điện thoại hay nuốt mất phần âm thanh đầu tiên
+SPEECH_LEAD_IN_SECONDS = 0.4
+
+
+def _prepend_silence(mp3_path: str, seconds: float) -> None:
+    padded = f"{mp3_path}.lead.mp3"
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", mp3_path,
+         "-af", f"adelay={int(seconds * 1000)}:all=1", "-c:a", "libmp3lame", "-q:a", "2", padded],
+        check=True,
+    )
+    os.replace(padded, mp3_path)
+
+
 def generate_mp3(text: str, output_path: str, voice: str = TTS_VOICE) -> list[tuple[float, float, str]]:
-    """Tạo MP3, trả về mốc thời gian theo từng từ gốc của script (rỗng nếu TTS không trả mốc)."""
+    """Tạo MP3 (có khoảng lặng đầu), trả về mốc thời gian theo từng từ gốc của script (rỗng nếu TTS không trả mốc)."""
     parent = os.path.dirname(output_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    return align_script_words(text, asyncio.run(_synth_mp3_async(text, output_path, voice)))
+    spoken = asyncio.run(_synth_mp3_async(text, output_path, voice))
+    _prepend_silence(output_path, SPEECH_LEAD_IN_SECONDS)
+    lead = SPEECH_LEAD_IN_SECONDS
+    return [(s + lead, e + lead, w) for s, e, w in align_script_words(text, spoken)]
