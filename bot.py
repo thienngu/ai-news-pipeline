@@ -3,18 +3,19 @@ import datetime
 from email.utils import parsedate_to_datetime
 import glob
 import html
+from html.parser import HTMLParser
 import json
 import os
 import random
 import re
 import subprocess
 import time
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 import uuid
 
 import edge_tts
 import feedparser
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 import requests
 
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -79,6 +80,25 @@ TECH_HIGHLIGHT_WORDS = {
     "chip", "chips", "compute", "api", "gpu", "gpus", "llm", "llms",
     "claude", "openai", "chatgpt", "anthropic", "gemini", "sabotage", "guardrails",
 }
+
+FRAME_W, FRAME_H = 1080, 1920
+# Canvas lớn hơn khung ~8% để lia nhẹ; giữ nhỏ để không phải phóng ảnh quá tay
+CANVAS_W, CANVAS_H = 1168, 2076
+MAX_ZOOM = 0.04
+# Phóng ảnh quá 1.5x sẽ nhòe -> chuyển sang đặt nguyên ảnh giữa nền mờ
+MAX_UPSCALE = 1.5
+
+ARTICLE_IMG_SKIP_RE = re.compile(
+    r"(?<![a-z])(?:avatars?|authors?|profile|logos?|icons?|favicon|emoji|sprite|badge|headshot|placeholder)(?![a-z])"
+)
+
+# Chỉ lấy ảnh bài gốc từ nguồn tự làm ảnh; báo tin tức (TechCrunch, The Verge...) dùng ảnh agency/bản quyền riêng
+ARTICLE_IMAGE_DOMAINS = ("huggingface.co",)
+# Lưới an toàn: loại ảnh có tên file / alt / chú thích ghi nguồn agency
+AGENCY_CREDIT_RE = re.compile(
+    r"getty|shutterstock|istock|reuters|alamy|corbis|bloomberg|associated press|\bap photo|\bafp\b|\bepa\b",
+    flags=re.IGNORECASE,
+)
 
 
 def _make_run_id() -> str:
@@ -280,6 +300,7 @@ CORE WRITING RULES:
 2. Body: Cover what happened/was claimed and how the company or key players responded, using plain spoken English and natural contractions.
 3. Ending: Close with ONE concrete, practical takeaway or workflow move for developers or users (e.g., when to test/switch models, how to handle rate limits/guardrails, or what changes day-to-day). Do NOT end with a question or grand sweeping clichés.
 4. Pacing & visuals: Keep each script around 85-105 words with no emojis, symbols, or parentheses. Provide 4 distinct real-world photography/scene cues (VISUAL_1 to VISUAL_4) matching the exact brand/tool and progressing across the story arc (hook, incident, response, practical takeaway).
+5. On-screen key facts: Provide 1-2 KEY_FACT lines (never more than 2). Each is a short text card of max 8 words stating one concrete fact or number that the articles actually report. No hype, no questions, no emojis, and do not repeat the title.
 
 EXAMPLE OF TONE & STRUCTURE:
 TITLE: Devs Say Guardrails Are Breaking Code Reviews
@@ -289,6 +310,8 @@ VISUAL_1: Well-lit developer desk with dual monitors showing code and terminal
 VISUAL_2: Close-up of hands typing on mechanical keyboard in bright studio
 VISUAL_3: Modern software engineering office team discussing screen at desk
 VISUAL_4: Laptop on clean wooden desk showing documentation and code diff
+KEY_FACT_1: False refusals hit security and auth snippets
+KEY_FACT_2: Vendor is retuning its safety classifiers
 SOURCE: https://example.com/post
 
 STRICT FORMATTING RULES:
@@ -305,6 +328,8 @@ VISUAL_1: <Hook scene>
 VISUAL_2: <Incident/claim scene>
 VISUAL_3: <Response/update scene>
 VISUAL_4: <Practical workflow/takeaway scene>
+KEY_FACT_1: <Short on-screen fact, max 8 words>
+KEY_FACT_2: <Optional second fact, max 8 words>
 SOURCE: <Source URL>
 
 Articles:
@@ -557,7 +582,7 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
         title = title_match.group(1).strip() if title_match else f"Story {idx}"
 
         script_match = re.search(
-            r"^SCRIPT:[ \t]*\r?\n?(.*?)(?=^\s*(?:VISUAL(?:_\d+)?|SOURCE|STORY\s+\d+)\b|\Z)",
+            r"^SCRIPT:[ \t]*\r?\n?(.*?)(?=^\s*(?:VISUAL(?:_\d+)?|KEY_FACT(?:_\d+)?|SOURCE|STORY\s+\d+)\b|\Z)",
             block,
             flags=re.MULTILINE | re.DOTALL,
         )
@@ -573,6 +598,11 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
             if m.group(1).strip()
         ]
         visual_hint = visual_list[0] if visual_list else title
+        key_facts = [
+            m.group(1).strip()
+            for m in re.finditer(r"^KEY_FACT(?:_\d+)?:\s*(.+)$", block, flags=re.MULTILINE)
+            if m.group(1).strip()
+        ][:2]
 
         source_match = re.search(r"^SOURCE:\s*(https?://\S+)", block, flags=re.MULTILINE)
         source_url = source_match.group(1).strip() if source_match else ""
@@ -586,6 +616,7 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
                     "script": script_body,
                     "visual": visual_hint,
                     "visuals": visual_list,
+                    "key_facts": key_facts,
                     "source_url": source_url,
                 }
             )
@@ -731,9 +762,100 @@ def _has_bad_visual_tag(tags_or_text: str) -> bool:
     return bool(tokens & BAD_VISUAL_TAGS)
 
 
+def _largest_srcset(srcset: str) -> str:
+    best_url, best_size = "", -1.0
+    for cand in re.split(r",\s+", srcset.strip()):
+        bits = cand.split()
+        if not bits:
+            continue
+        try:
+            size = float(bits[1][:-1]) if len(bits) > 1 else 1.0
+        except ValueError:
+            size = 0.0
+        if size > best_size:
+            best_url, best_size = bits[0], size
+    return best_url
+
+
+class _ArticleImageParser(HTMLParser):
+    """Gom ảnh trong phần thân bài viết, bỏ ảnh tác giả / bài liên quan / quảng cáo."""
+
+    CONTENT_HINTS = (
+        "entry-content", "entry-body", "post-content", "article-body",
+        "article-content", "blog-content", "story-body",
+    )
+    SKIP_HINTS = (
+        "recirc", "related", "author", "byline", "sidebar", "rail",
+        "footer", "newsletter", "comment", "promo", "advert",
+    )
+    VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stack: list[tuple[str, str, str]] = []
+        self._found: list[tuple[str, str, int]] = []
+        self._figure_stack: list[int] = []
+        self._figure_count = 0
+        self._captions: dict[int, str] = {}
+
+    @property
+    def images(self) -> list[tuple[str, str]]:
+        """(src, credit text = alt + chú thích của <figure> chứa ảnh)."""
+        return [(src, f"{alt} {self._captions.get(fig, '')}".strip()) for src, alt, fig in self._found]
+
+    def handle_starttag(self, tag, attrs):
+        attr = {k: (v or "") for k, v in attrs}
+        if tag == "figure":
+            self._figure_count += 1
+            self._figure_stack.append(self._figure_count)
+        if tag == "img":
+            self._collect(attr)
+        elif tag not in self.VOID_TAGS:
+            self.stack.append((tag, attr.get("class", "").lower(), attr.get("href", "")))
+
+    def handle_endtag(self, tag):
+        if tag == "figure" and self._figure_stack:
+            self._figure_stack.pop()
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                break
+
+    def handle_data(self, data):
+        if self._figure_stack and any(tag == "figcaption" for tag, _cls, _href in self.stack):
+            fig = self._figure_stack[-1]
+            self._captions[fig] = f"{self._captions.get(fig, '')} {data}"
+
+    def _collect(self, attr: dict[str, str]) -> None:
+        classes = " ".join(cls for _tag, cls, _href in self.stack)
+        if not any(h in classes for h in self.CONTENT_HINTS) or any(h in classes for h in self.SKIP_HINTS):
+            return
+        # <aside> trong thân bài thường là khung tác giả / bài đọc thêm
+        if any(tag == "aside" for tag, _cls, _href in self.stack):
+            return
+        link = next((href for tag, _cls, href in reversed(self.stack) if tag == "a" and href), "")
+        # Ảnh bọc link sang trang khác thường là thumbnail bài liên quan
+        if link and not re.search(r"\.(?:jpe?g|png|webp)(?:\?|$)", link, flags=re.IGNORECASE):
+            return
+        src = (
+            _largest_srcset(attr.get("srcset") or attr.get("data-srcset") or "")
+            or attr.get("data-src")
+            or attr.get("data-lazy-src")
+            or attr.get("src")
+            or ""
+        )
+        if src and not src.startswith("data:"):
+            fig = self._figure_stack[-1] if self._figure_stack else 0
+            self._found.append((src.strip(), f"{attr.get('alt', '')} {attr.get('title', '')}", fig))
+
+
 def fetch_article_images(article_url: str, max_images: int = 2, story_context: str = "") -> list[str]:
-    """Lấy tối đa max_images ảnh sạch nhất từ bài báo gốc, loại bỏ URL sai brand/lỗi và dọn file rác."""
+    """Lấy toàn bộ ảnh của bài báo gốc (ảnh đại diện + ảnh trong thân bài), loại ảnh tác giả/logo/bài liên quan."""
     if not article_url or not article_url.startswith("http"):
+        return []
+    host = urlparse(article_url).netloc.lower()
+    if not any(host == d or host.endswith(f".{d}") for d in ARTICLE_IMAGE_DOMAINS):
+        print(f"[INFO] Skip article images from {host}: not a first-party image source")
         return []
     headers = {"User-Agent": "Mozilla/5.0 (compatible; TechNewsBot/1.0)"}
     try:
@@ -750,17 +872,33 @@ def fetch_article_images(article_url: str, max_images: int = 2, story_context: s
         r'<meta[^>]+name=["\']twitter:image["\'][^>]+content=["\']([^"\']+)["\']',
         r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+name=["\']twitter:image["\']',
     ]
-    candidates: list[str] = []
+    raw_candidates: list[tuple[str, str]] = []
     for pat in meta_patterns:
-        for m in re.findall(pat, page_html, flags=re.IGNORECASE):
-            clean_url = html.unescape(m).strip()
-            abs_url = urljoin(article_url, clean_url)
-            if (
-                abs_url.startswith("http")
-                and abs_url not in candidates
-                and not _is_suspect_image_url(abs_url, story_context=story_context)
-            ):
-                candidates.append(abs_url)
+        raw_candidates.extend((m, "") for m in re.findall(pat, page_html, flags=re.IGNORECASE))
+    parser = _ArticleImageParser()
+    try:
+        parser.feed(page_html)
+    except Exception as exc:
+        print(f"[WARN] Parse article HTML failed ({article_url}): {exc}")
+    raw_candidates.extend(parser.images)
+
+    candidates: list[str] = []
+    for raw, credit in raw_candidates:
+        abs_url = urljoin(article_url, html.unescape(raw).strip())
+        if AGENCY_CREDIT_RE.search(f"{abs_url} {credit}"):
+            continue
+        # WordPress (TechCrunch, The Verge): bỏ tham số resize/crop để lấy ảnh gốc độ phân giải cao
+        if "/wp-content/uploads/" in abs_url:
+            abs_url = abs_url.split("?", 1)[0]
+        low = abs_url.lower()
+        if (
+            abs_url.startswith("http")
+            and abs_url not in candidates
+            and not low.split("?", 1)[0].endswith(".svg")
+            and not ARTICLE_IMG_SKIP_RE.search(low)
+            and not _is_suspect_image_url(abs_url, story_context=story_context)
+        ):
+            candidates.append(abs_url)
 
     run_id = _make_run_id()
     saved_paths: list[str] = []
@@ -783,6 +921,9 @@ def fetch_article_images(article_url: str, max_images: int = 2, story_context: s
                 ratio = max(w / h, h / w)
                 if ratio > 2.4:
                     _safe_remove(final_path)
+                    continue
+                im.thumbnail((2600, 2600))
+                if _is_low_detail_or_blank(_displayed_region(im)):
                     continue
                 im.save(final_path, "JPEG", quality=90)
                 saved_paths.append(final_path)
@@ -816,6 +957,43 @@ def create_headline_card(title_text: str, out_png: str) -> None:
         draw.text((30, y_start + idx_line * line_height), line, font=font, fill=(248, 250, 252, 255))
 
     card.save(out_png, "PNG")
+
+
+def create_fact_card(fact_text: str, out_jpg: str, bg_path: str | None = None) -> None:
+    """Card chữ key fact cỡ canvas: nền ảnh mờ tối, chữ lớn, số/từ khóa tô vàng giống phụ đề."""
+    w, h = CANVAS_W, CANVAS_H
+    bg = None
+    if bg_path and os.path.exists(bg_path):
+        try:
+            with Image.open(bg_path) as im:
+                src = im.convert("RGB")
+            scale = max(w / src.width, h / src.height)
+            src = src.resize((max(int(src.width * scale), w), max(int(src.height * scale), h)))
+            left, top = (src.width - w) // 2, (src.height - h) // 2
+            bg = src.crop((left, top, left + w, top + h))
+        except Exception:
+            bg = None
+    if bg is None:
+        bg = Image.new("RGB", (w, h), (15, 23, 42))
+    bg = ImageEnhance.Brightness(bg.filter(ImageFilter.GaussianBlur(radius=30))).enhance(0.35)
+    draw = ImageDraw.Draw(bg)
+
+    # Chữ nằm trong vùng giữa an toàn, không bị mất khi lia/zoom
+    font = _load_font(84, bold=True)
+    text_x, bar_x = 170, 140
+    lines = _wrap_text_lines(draw, fact_text, font, max_w=w - text_x - bar_x, max_lines=4)
+    line_h = 110
+    block_h = len(lines) * line_h
+    y0 = (h - block_h) // 2
+    draw.rectangle([bar_x, y0 - 10, bar_x + 12, y0 + block_h], fill=(56, 189, 248))
+    for idx_line, line in enumerate(lines):
+        x = text_x
+        for word in line.split():
+            color = (255, 255, 0) if _is_highlight_word(word) else (248, 250, 252)
+            draw.text((x, y0 + idx_line * line_h), word, font=font, fill=color)
+            x += draw.textlength(f"{word} ", font=font)
+
+    bg.save(out_jpg, "JPEG", quality=92)
 
 def _build_targeted_queries(visual_hint: str, story_title: str, story_context: str = "") -> list[str]:
     """Tạo truy vấn ảnh chụp công nghệ thực tế, đa dạng bối cảnh (laptop, code, workspace, phần cứng)."""
@@ -871,6 +1049,49 @@ def _is_low_detail_or_blank(img: Image.Image) -> bool:
     # Ảnh quá sáng gần trắng (> 232) hoặc quá thiếu tương phản (< 24) dễ ra mảng trơn khi crop
     return mean_luma > 232.0 or mean_std < 24.0
 
+
+def _use_full_frame(img_w: int, img_h: int) -> bool:
+    """Phủ kín khung 9:16 chỉ khi không phải phóng ảnh quá MAX_UPSCALE (tránh nhòe)."""
+    cover = max(CANVAS_W / img_w, CANVAS_H / img_h) * (1 + MAX_ZOOM)
+    return cover <= MAX_UPSCALE
+
+
+def _displayed_region(img: Image.Image) -> Image.Image:
+    """Vùng ảnh thực sự lên hình: phần giữa 9:16 khi phủ kín khung, cả ảnh khi đặt trên nền mờ."""
+    w, h = img.size
+    if not _use_full_frame(w, h):
+        return img
+    crop_w = min(w, round(h * FRAME_W / FRAME_H))
+    crop_h = min(h, round(w * FRAME_H / FRAME_W))
+    left, top = (w - crop_w) // 2, (h - crop_h) // 2
+    return img.crop((left, top, left + crop_w, top + crop_h))
+
+
+def _image_dhash(img: Image.Image) -> int:
+    px = list(img.convert("L").resize((9, 8)).getdata())
+    bits = 0
+    for row in range(8):
+        for col in range(8):
+            bits = (bits << 1) | int(px[row * 9 + col] > px[row * 9 + col + 1])
+    return bits
+
+
+def _accept_photo(path: str, seen_hashes: list[int]) -> bool:
+    """Loại ảnh trắng/bệt ở vùng lên hình và ảnh trùng (cùng ảnh khác kích thước/nguồn)."""
+    try:
+        with Image.open(path) as im:
+            im = im.convert("RGB")
+            if _is_low_detail_or_blank(_displayed_region(im)):
+                return False
+            img_hash = _image_dhash(im)
+    except Exception:
+        return False
+    if any(bin(img_hash ^ s).count("1") <= 6 for s in seen_hashes):
+        return False
+    seen_hashes.append(img_hash)
+    return True
+
+
 def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = "", run_id: str = "") -> list[tuple[str, str]]:
     if not UNSPLASH_ACCESS_KEY or need_count <= 0:
         return []
@@ -878,7 +1099,7 @@ def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = ""
     try:
         resp = requests.get(
             "https://api.unsplash.com/search/photos",
-            params={"query": query, "per_page": 12, "orientation": "landscape"},
+            params={"query": query, "per_page": 12, "orientation": "portrait"},
             headers={"Authorization": f"Client-ID {UNSPLASH_ACCESS_KEY}"},
             timeout=15,
         )
@@ -889,7 +1110,7 @@ def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = ""
         return []
 
     out: list[tuple[str, str]] = []
-    for idx, item in enumerate(results):
+    for item in results:
         if len(out) >= need_count:
             break
         desc = " ".join(
@@ -902,10 +1123,16 @@ def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = ""
         )
         if _has_bad_visual_tag(desc) or _is_suspect_image_url(desc, story_context=story_context):
             continue
-        img_url = (item.get("urls") or {}).get("regular") or (item.get("urls") or {}).get("full")
+        urls = item.get("urls") or {}
+        raw_url = urls.get("raw") or ""
+        # Ảnh dọc ~2400px để phủ khung 9:16 mà không phải phóng to
+        if raw_url:
+            img_url = f"{raw_url}{'&' if '?' in raw_url else '?'}fm=jpg&q=85&h=2400&fit=max"
+        else:
+            img_url = urls.get("regular") or urls.get("full")
         if not img_url or _is_suspect_image_url(img_url, story_context=story_context):
             continue
-        out_path = f"/tmp/unsp_{rid}_{idx}.jpg"
+        out_path = f"/tmp/unsp_{rid}_{uuid.uuid4().hex[:8]}.jpg"
         try:
             r = requests.get(img_url, timeout=15)
             r.raise_for_status()
@@ -913,9 +1140,6 @@ def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = ""
                 f.write(r.content)
             with Image.open(out_path) as im:
                 im.convert("RGB").save(out_path, "JPEG", quality=90)
-                if _is_low_detail_or_blank(im):
-                    _safe_remove(out_path)
-                    continue
             out.append((out_path, "unsplash"))
         except Exception:
             _safe_remove(out_path)
@@ -933,7 +1157,7 @@ def fetch_pixabay_pool(query: str, need_count: int = 3, story_context: str = "",
                 "key": PIXABAY_API_KEY,
                 "q": query,
                 "image_type": "photo",
-                "orientation": "horizontal",
+                "orientation": "vertical",
                 "per_page": 12,
                 "safesearch": "true",
             },
@@ -946,7 +1170,7 @@ def fetch_pixabay_pool(query: str, need_count: int = 3, story_context: str = "",
         return []
 
     out: list[tuple[str, str]] = []
-    for idx, hit in enumerate(hits):
+    for hit in hits:
         if len(out) >= need_count:
             break
         if str(hit.get("type", "photo")).lower() != "photo":
@@ -957,7 +1181,7 @@ def fetch_pixabay_pool(query: str, need_count: int = 3, story_context: str = "",
             continue
         if not img_url:
             continue
-        out_path = f"/tmp/pix_{rid}_{idx}.jpg"
+        out_path = f"/tmp/pix_{rid}_{uuid.uuid4().hex[:8]}.jpg"
         try:
             r = requests.get(img_url, timeout=15)
             r.raise_for_status()
@@ -1000,45 +1224,60 @@ def render_image_segment(
     show_header: bool = True,
 ) -> None:
     """Render 1 phân cảnh 1080x1920 với chuyển động pan/zoom mượt, không đứng hình."""
-    w, h = 1080, 1920
+    w, h = FRAME_W, FRAME_H
     # Canvas lớn hơn khung 1080x1920 để lia/zoom thoải mái mà không lộ viền
-    can_w, can_h = 1320, 2240
+    can_w, can_h = CANVAS_W, CANVAS_H
     max_x = can_w - w
     max_y = can_h - h
     frames = max(int(round(seg_dur * 30)), 1)
     denom = max(frames - 1, 1)
+    with Image.open(src_path) as im:
+        img_w, img_h = im.size
 
     motion_idx = mode % 4
     if motion_idx == 0:
         # Lia chậm từ trái sang phải + zoom nhẹ dần vào
         x_expr = f"({max_x})*n/{denom}"
         y_expr = f"{int(max_y * 0.30)}"
-        zoom_expr = f"1.00+0.07*n/{denom}"
+        zoom_expr = f"1.00+{MAX_ZOOM}*n/{denom}"
     elif motion_idx == 1:
         # Lia chậm từ phải sang trái + zoom nhẹ dần vào
         x_expr = f"({max_x})*(1-n/{denom})"
         y_expr = f"{int(max_y * 0.45)}"
-        zoom_expr = f"1.00+0.07*n/{denom}"
+        zoom_expr = f"1.00+{MAX_ZOOM}*n/{denom}"
     elif motion_idx == 2:
         # Lia chéo nhẹ từ trên-trái xuống dưới-phải + zoom nhẹ ra
         x_expr = f"({max_x})*n/{denom}"
         y_expr = f"({max_y})*(0.25+0.25*n/{denom})"
-        zoom_expr = f"1.05-0.05*n/{denom}"
+        zoom_expr = f"{1 + MAX_ZOOM}-{MAX_ZOOM}*n/{denom}"
     else:
         # Lia chéo ngược từ dưới-phải lên trên-trái + zoom nhẹ vào
         x_expr = f"({max_x})*(1-n/{denom})"
         y_expr = f"({max_y})*(0.50-0.25*n/{denom})"
-        zoom_expr = f"1.00+0.06*n/{denom}"
+        zoom_expr = f"1.00+{MAX_ZOOM}*n/{denom}"
 
-    bg_chain = (
-        f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,"
-        f"crop={w}:{h},boxblur=24:4[bg];"
-        f"[0:v]scale={can_w}:{can_h}:force_original_aspect_ratio=increase,"
-        f"crop={w}:{h}:x='{x_expr}':y='{y_expr}',"
-        f"scale='iw*({zoom_expr})':'ih*({zoom_expr})':eval=frame:flags=lanczos,"
-        f"crop={w}:{h}:x='(iw-{w})/2':y='(ih-{h})/2'[fg];"
-        f"[bg][fg]overlay=(W-w)/2:(H-h)/2:shortest=1"
-    )
+    zoom_chain = f"scale='iw*({zoom_expr})':'ih*({zoom_expr})':eval=frame:flags=lanczos"
+    if _use_full_frame(img_w, img_h):
+        # Phủ kín khung: canh giữa ảnh trước, rồi mới lia trong biên canvas
+        bg_chain = (
+            f"[0:v]scale={can_w}:{can_h}:force_original_aspect_ratio=increase,"
+            f"crop={can_w}:{can_h},"
+            f"crop={w}:{h}:x='{x_expr}':y='{y_expr}',"
+            f"{zoom_chain},"
+            f"crop={w}:{h}:x='(iw-{w})/2':y='(ih-{h})/2',setsar=1"
+        )
+    else:
+        # Ảnh nhỏ/ngang: phóng tối đa MAX_UPSCALE cho khỏi nhòe, đặt giữa nền mờ
+        fit = min(w / img_w, h / img_h, MAX_UPSCALE)
+        fg_w = max(int(img_w * fit) // 2 * 2, 2)
+        fg_h = max(int(img_h * fit) // 2 * 2, 2)
+        # Nền mờ tối đi (x0.4) để ảnh nền trắng (biểu đồ, screenshot) không thành khung trắng trơn
+        bg_chain = (
+            f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,"
+            f"crop={w}:{h},boxblur=24:4,colorchannelmixer=rr=0.4:gg=0.4:bb=0.4[bg];"
+            f"[0:v]scale={fg_w}:{fg_h}:flags=lanczos,{zoom_chain}[fg];"
+            f"[bg][fg]overlay=(W-w)/2:(H-h)/2:shortest=1,setsar=1"
+        )
 
     if show_header and card_png and os.path.exists(card_png):
         vf = f"{bg_chain}[base];[1:v]scale=960:-1[hdr];[base][hdr]overlay=(W-w)/2:86[vout]"
@@ -1112,6 +1351,7 @@ def build_short_video_hybrid(
     story_title: str = "AI Tech Update",
     spoken_script: str = "",
     word_timings: list[tuple[float, float, str]] | None = None,
+    key_facts: list[str] | None = None,
 ) -> None:
     """Visual theo từng nhịp chuyện, cắt ~3.8-4.5s/shot, đổi góc rõ khi lặp + phụ đề WordBoundary + BGM nhỏ."""
     out_dir = os.path.dirname(out_mp4)
@@ -1137,8 +1377,26 @@ def build_short_video_hybrid(
         is_controversial = bool(ctx_tokens & controversial_kw)
 
         photo_pool: list[str] = []
+        seen_hashes: list[int] = []
 
-        # Ưu tiên ảnh thực tế gắn với coding / laptop / workspace / màn hình / hạ tầng
+        # Nhịp ~3.5 - 4.2s mỗi shot để clip ~35-40s có 9-10 shot chuyển động liên tục
+        if duration >= 36:
+            target_segments = 10
+        elif duration >= 28:
+            target_segments = 8
+        else:
+            target_segments = 7
+        facts = [f.strip() for f in (key_facts or []) if f and f.strip()][:2]
+        photo_segments = target_segments - len(facts)
+
+        # Ưu tiên toàn bộ ảnh của bài báo gốc (đúng nội dung câu chuyện); tải dư vì og/twitter/thân bài hay trùng ảnh
+        for p in fetch_article_images(article_url, max_images=photo_segments * 2, story_context=story_context):
+            temp_files.append(p)
+            if _accept_photo(p, seen_hashes):
+                photo_pool.append(p)
+        print(f"[INFO] Article images: {len(photo_pool)}")
+
+        # Bù thêm ảnh thực tế gắn với coding / laptop / workspace / màn hình / hạ tầng
         dev_visual_queries = [
             "laptop code editor screen",
             "developer desk monitor coding",
@@ -1149,35 +1407,35 @@ def build_short_video_hybrid(
             "minimalist desk laptop coffee",
             "engineer typing laptop desk",
         ]
+        # Từ chỉ góc máy/ánh sáng ("close up", "well lit") làm query trả về ảnh trừu tượng
+        query_stop_words = {
+            "show", "showing", "shows", "with", "from", "the", "and", "for", "over", "into", "while",
+            "close", "closeup", "well", "lit", "bright", "modern", "clean", "shot", "scene", "view",
+            "angle", "wide", "side", "top",
+        }
+        hint_queries: list[str] = []
         for hint in scene_hints[:4]:
             hint_words = [
                 w for w in re.findall(r"[a-z0-9]+", hint.lower())
-                if w not in BAD_VISUAL_TAGS and w not in {"show", "showing", "with", "from", "the", "and"}
+                if len(w) > 2 and w not in BAD_VISUAL_TAGS and w not in query_stop_words
             ]
             if len(hint_words) >= 2:
-                dev_visual_queries.insert(0, " ".join(hint_words[:2]))
+                hint_queries.append(" ".join(hint_words[:4]))
+        stock_queries = hint_queries + dev_visual_queries
+        print(f"[INFO] Stock queries: {stock_queries}")
 
-        for q in dev_visual_queries:
-            if len(photo_pool) >= 6:
+        for q in stock_queries:
+            if len(photo_pool) >= photo_segments:
                 break
             stock_hits = fetch_unsplash_pool(q, need_count=1, story_context=story_context, run_id=run_id)
             if not stock_hits:
                 stock_hits = fetch_pixabay_pool(q, need_count=1, story_context=story_context, run_id=run_id)
             for p, _kind in stock_hits:
-                if p not in photo_pool:
-                    temp_files.append(p)
+                temp_files.append(p)
+                if _accept_photo(p, seen_hashes):
                     photo_pool.append(p)
-                    break
 
-        # Nếu vẫn chưa đủ 5 ảnh, lấy thêm tối đa 1 ảnh từ bài báo (đã qua lọc)
-        if len(photo_pool) < 5:
-            for p in fetch_article_images(article_url, max_images=1, story_context=story_context):
-                if p not in photo_pool:
-                    temp_files.append(p)
-                    photo_pool.append(p)
-                    break
-
-        clean_photos = photo_pool[:6]
+        clean_photos = photo_pool[:photo_segments]
         if not clean_photos:
             fb_path = f"/tmp/fb_0_{run_id}.jpg"
             create_styled_bg_image(fb_path, 0)
@@ -1186,19 +1444,12 @@ def build_short_video_hybrid(
 
         print(f"[INFO] Photo pool ({len(clean_photos)}): {[os.path.basename(x) for x in clean_photos]}")
 
-        # Nhịp ~3.5 - 4.2s mỗi shot để clip ~35-40s có 9-10 shot chuyển động liên tục
-        if duration >= 36:
-            target_segments = 10
-        elif duration >= 28:
-            target_segments = 8
-        else:
-            target_segments = 7
         n_photos = len(clean_photos)
         timeline: list[str] = []
 
         # Tráo thứ tự nhẹ theo từng lượt để tránh lặp y hệt chu kỳ 0-1-2-0-1-2
         order_base = list(range(n_photos))
-        for idx_seg in range(target_segments):
+        for idx_seg in range(photo_segments):
             cycle_idx = idx_seg // n_photos
             pos_in_cycle = idx_seg % n_photos
             shifted_idx = (pos_in_cycle + cycle_idx * 2) % n_photos
@@ -1206,6 +1457,15 @@ def build_short_video_hybrid(
             if timeline and cand == timeline[-1] and n_photos > 1:
                 cand = clean_photos[(shifted_idx + 1) % n_photos]
             timeline.append(cand)
+
+        # Chèn tối đa 2 card chữ key fact: khoảng giữa và gần cuối video
+        for k, fact in enumerate(facts):
+            fact_path = f"/tmp/fact_card_{run_id}_{k}.jpg"
+            create_fact_card(fact, fact_path, bg_path=clean_photos[k % n_photos])
+            temp_files.append(fact_path)
+            pos = round(target_segments * (0.4 if k == 0 else 0.75))
+            timeline.insert(min(pos, len(timeline)), fact_path)
+        print(f"[INFO] Key fact cards: {facts}")
 
         seg_dur = duration / len(timeline)
         seen_count: dict[str, int] = {}
@@ -1226,14 +1486,6 @@ def build_short_video_hybrid(
             )
             segment_mp4s.append(seg_out)
             temp_files.append(seg_out)
-
-        # Tránh để ảnh có khả năng là graphic/logo/cảnh báo rơi vào shot cuối (thực hành/takeaway)
-        if len(clean_photos) >= 2 and len(timeline) >= 2:
-            if timeline[-1] == timeline[-2]:
-                for alt in clean_photos:
-                    if alt != timeline[-2]:
-                        timeline[-1] = alt
-                        break
 
         concat_list = f"/tmp/concat_list_{run_id}.txt"
         temp_files.append(concat_list)
@@ -1339,6 +1591,7 @@ def main() -> None:
                 story_title=st["title"],
                 spoken_script=st["script"],
                 word_timings=word_timings,
+                key_facts=st.get("key_facts"),
             )
             caption = f"{st['title']}\n{st['source_url']}"
             send_telegram_video(mp4_path, caption=caption)
