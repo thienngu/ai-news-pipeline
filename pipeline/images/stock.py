@@ -1,0 +1,133 @@
+import re
+import uuid
+
+from PIL import Image
+import requests
+
+from pipeline.config import PIXABAY_API_KEY, TMP_DIR, UNSPLASH_ACCESS_KEY
+from pipeline.images.filters import _has_bad_visual_tag, _is_suspect_image_url
+from pipeline.utils import _make_run_id, _safe_remove
+from topics import topic
+
+# Từ chỉ góc máy/ánh sáng ("close up", "well lit") làm query trả về ảnh trừu tượng
+QUERY_STOP_WORDS = {
+    "show", "showing", "shows", "with", "from", "the", "and", "for", "over", "into", "while",
+    "close", "closeup", "well", "lit", "bright", "modern", "clean", "shot", "scene", "view",
+    "angle", "wide", "side", "top",
+}
+
+
+def build_stock_queries(scene_hints: list[str]) -> list[str]:
+    """3-4 từ có nghĩa của mỗi VISUAL (giữ thứ tự), rồi tới query bù của chủ đề."""
+    hint_queries: list[str] = []
+    for hint in scene_hints[:4]:
+        hint_words = [
+            w for w in re.findall(r"[a-z0-9]+", hint.lower())
+            if len(w) > 2 and w not in topic.BAD_VISUAL_TAGS and w not in QUERY_STOP_WORDS
+        ]
+        if len(hint_words) >= 2:
+            hint_queries.append(" ".join(hint_words[:4]))
+    return hint_queries + list(topic.STOCK_FALLBACK_QUERIES)
+
+
+def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = "", run_id: str = "") -> list[tuple[str, str]]:
+    if not UNSPLASH_ACCESS_KEY or need_count <= 0:
+        return []
+    rid = run_id or _make_run_id()
+    try:
+        resp = requests.get(
+            "https://api.unsplash.com/search/photos",
+            params={"query": query, "per_page": 12, "orientation": "portrait"},
+            headers={"Authorization": f"Client-ID {UNSPLASH_ACCESS_KEY}"},
+            timeout=15,
+        )
+        resp.raise_for_status()
+        results = resp.json().get("results") or []
+    except Exception as exc:
+        print(f"[WARN] Unsplash search failed ({query}): {exc}")
+        return []
+
+    out: list[tuple[str, str]] = []
+    for item in results:
+        if len(out) >= need_count:
+            break
+        desc = " ".join(
+            str(x or "")
+            for x in [
+                item.get("description"),
+                item.get("alt_description"),
+                " ".join(t.get("title", "") for t in (item.get("tags") or []) if isinstance(t, dict)),
+            ]
+        )
+        if _has_bad_visual_tag(desc) or _is_suspect_image_url(desc, story_context=story_context):
+            continue
+        urls = item.get("urls") or {}
+        raw_url = urls.get("raw") or ""
+        # Ảnh dọc ~2400px để phủ khung 9:16 mà không phải phóng to
+        if raw_url:
+            img_url = f"{raw_url}{'&' if '?' in raw_url else '?'}fm=jpg&q=85&h=2400&fit=max"
+        else:
+            img_url = urls.get("regular") or urls.get("full")
+        if not img_url or _is_suspect_image_url(img_url, story_context=story_context):
+            continue
+        out_path = f"{TMP_DIR}/unsp_{rid}_{uuid.uuid4().hex[:8]}.jpg"
+        try:
+            r = requests.get(img_url, timeout=15)
+            r.raise_for_status()
+            with open(out_path, "wb") as f:
+                f.write(r.content)
+            with Image.open(out_path) as im:
+                im.convert("RGB").save(out_path, "JPEG", quality=90)
+            out.append((out_path, "unsplash"))
+        except Exception:
+            _safe_remove(out_path)
+    return out
+
+
+def fetch_pixabay_pool(query: str, need_count: int = 3, story_context: str = "", run_id: str = "") -> list[tuple[str, str]]:
+    if not PIXABAY_API_KEY or need_count <= 0:
+        return []
+    rid = run_id or _make_run_id()
+    try:
+        resp = requests.get(
+            "https://pixabay.com/api/",
+            params={
+                "key": PIXABAY_API_KEY,
+                "q": query,
+                "image_type": "photo",
+                "orientation": "vertical",
+                "per_page": 12,
+                "safesearch": "true",
+            },
+            timeout=15,
+        )
+        resp.raise_for_status()
+        hits = resp.json().get("hits") or []
+    except Exception as exc:
+        print(f"[WARN] Pixabay search failed ({query}): {exc}")
+        return []
+
+    out: list[tuple[str, str]] = []
+    for hit in hits:
+        if len(out) >= need_count:
+            break
+        if str(hit.get("type", "photo")).lower() != "photo":
+            continue
+        tags = str(hit.get("tags") or "")
+        img_url = hit.get("largeImageURL") or hit.get("webformatURL")
+        if _has_bad_visual_tag(tags) or _is_suspect_image_url(f"{tags} {img_url}", story_context=story_context):
+            continue
+        if not img_url:
+            continue
+        out_path = f"{TMP_DIR}/pix_{rid}_{uuid.uuid4().hex[:8]}.jpg"
+        try:
+            r = requests.get(img_url, timeout=15)
+            r.raise_for_status()
+            with open(out_path, "wb") as f:
+                f.write(r.content)
+            with Image.open(out_path) as im:
+                im.convert("RGB").save(out_path, "JPEG", quality=90)
+            out.append((out_path, "pixabay"))
+        except Exception:
+            _safe_remove(out_path)
+    return out

@@ -1,0 +1,95 @@
+import json
+import re
+
+from topics import topic
+
+
+# Format output cố định mà extract_stories_info đọc được; đổi ở đây phải sửa cả parser bên dưới
+SCRIPT_FORMAT_RULES = """
+STRICT FORMATTING RULES:
+- No intro or outro text. No Markdown symbols (*, **, #, ---, `). Plain text only.
+- Use this exact template for STORY 1, STORY 2, and STORY 3:
+
+STORY 1
+TITLE: <Under 55 characters, clear and non-clickbait>
+
+SCRIPT:
+<Spoken script ready for TTS>
+
+VISUAL_1: <Hook scene>
+VISUAL_2: <Incident/claim scene>
+VISUAL_3: <Response/update scene>
+VISUAL_4: <Practical workflow/takeaway scene>
+KEY_FACT_1: <Short on-screen fact, max 8 words>
+KEY_FACT_2: <Optional second fact, max 8 words>
+SOURCE: <Source URL>
+"""
+
+
+def build_script_prompt(articles: list[dict]) -> str:
+    """Prompt = phần riêng của chủ đề (topics/*.SCRIPT_BRIEF) + format cố định + danh sách bài."""
+    articles_payload = json.dumps(articles, ensure_ascii=False, indent=2)
+    return f"{topic.SCRIPT_BRIEF.strip()}\n\n{SCRIPT_FORMAT_RULES.strip()}\n\nArticles:\n{articles_payload}"
+
+
+def clean_telegram_text(text: str) -> str:
+    text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"[*`]+", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict]:
+    results = []
+    blocks = re.split(r"(?=^STORY\s+\d+\b)", formatted_text.strip(), flags=re.MULTILINE)
+
+    for idx, block in enumerate(blocks, start=1):
+        block = block.strip()
+        if not re.match(r"^STORY\s+\d+\b", block):
+            continue
+
+        title_match = re.search(r"^TITLE:\s*(.+)$", block, flags=re.MULTILINE)
+        title = title_match.group(1).strip() if title_match else f"Story {idx}"
+
+        script_match = re.search(
+            r"^SCRIPT:[ \t]*\r?\n?(.*?)(?=^\s*(?:VISUAL(?:_\d+)?|KEY_FACT(?:_\d+)?|SOURCE|STORY\s+\d+)\b|\Z)",
+            block,
+            flags=re.MULTILINE | re.DOTALL,
+        )
+        script_body = ""
+        if script_match:
+            script_body = script_match.group(1).strip()
+            script_body = re.sub(r"\n+", " ", script_body)
+            script_body = re.sub(r"\s{2,}", " ", script_body).strip()
+
+        visual_list = [
+            m.group(1).strip()
+            for m in re.finditer(r"^VISUAL(?:_\d+)?:\s*(.+)$", block, flags=re.MULTILINE)
+            if m.group(1).strip()
+        ]
+        visual_hint = visual_list[0] if visual_list else title
+        key_facts = [
+            m.group(1).strip()
+            for m in re.finditer(r"^KEY_FACT(?:_\d+)?:\s*(.+)$", block, flags=re.MULTILINE)
+            if m.group(1).strip()
+        ][:2]
+
+        source_match = re.search(r"^SOURCE:\s*(https?://\S+)", block, flags=re.MULTILINE)
+        source_url = source_match.group(1).strip() if source_match else ""
+        if not source_url and idx - 1 < len(articles):
+            source_url = articles[idx - 1].get("link", "")
+
+        if script_body:
+            results.append(
+                {
+                    "title": title,
+                    "script": script_body,
+                    "visual": visual_hint,
+                    "visuals": visual_list,
+                    "key_facts": key_facts,
+                    "source_url": source_url,
+                }
+            )
+
+    return results

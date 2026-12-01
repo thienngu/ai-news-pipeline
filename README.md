@@ -1,1 +1,52 @@
 # ai-news-pipeline
+
+Bot tự động: lấy tin → LLM (Gemini) viết script → giọng đọc + phụ đề → chọn ảnh → render video dọc 9:16 → gửi Telegram.
+Chạy hằng ngày bằng GitHub Actions ([.github/workflows/daily.yml](.github/workflows/daily.yml)), lệnh `python bot.py`.
+
+## Cấu trúc
+
+```
+bot.py                      entrypoint, chỉ gọi pipeline.main.main()
+topics/
+  __init__.py               chọn chủ đề theo env TOPIC (mặc định ai_news)
+  ai_news.py                mọi thứ riêng của chủ đề tin AI
+pipeline/
+  main.py                   luồng chính
+  config.py                 secrets/env, thông số khung hình
+  sources.py                lấy tin RSS
+  llm.py                    gọi Gemini
+  script_format.py          ghép prompt + parse output (STORY/TITLE/SCRIPT/VISUAL/KEY_FACT/SOURCE)
+  tts.py                    giọng đọc edge-tts
+  subtitles.py              phụ đề ASS/SRT
+  layout.py                 quyết định ảnh phủ kín khung hay đặt trên nền mờ
+  images/                   article.py (ảnh bài gốc), stock.py (Unsplash/Pixabay), filters.py, pool.py
+  render/                   cards.py (header, card chữ), segment.py (1 shot pan/zoom), video.py (ghép video)
+  publish.py                gửi Telegram
+```
+
+## Muốn thay đổi thì sửa ở đâu
+
+| Muốn | Sửa ở đâu |
+|---|---|
+| Đổi chủ đề | Copy `topics/ai_news.py` thành `topics/<ten>.py`, sửa nội dung, đặt env `TOPIC=<ten>` trong workflow |
+| Đổi / thêm nguồn RSS | `RSS_FEEDS` trong file topic |
+| Nguồn không phải RSS (API...) | Thêm hàm trong `pipeline/sources.py`, gọi trong `pipeline/main.py` |
+| Đổi giọng văn, cách chọn tin | `SCRIPT_BRIEF` trong file topic |
+| Nguồn được lấy ảnh bài gốc | `ARTICLE_IMAGE_DOMAINS` trong file topic (chỉ nguồn tự làm ảnh, tránh ảnh agency có bản quyền) |
+| Đổi AI viết script | `generate_text()` trong `pipeline/llm.py` (input prompt, output text) |
+| Đổi format output của AI | `SCRIPT_FORMAT_RULES` và `extract_stories_info()` trong `pipeline/script_format.py` (sửa cả hai) |
+| Đổi giọng đọc | env `TTS_VOICE`, `TTS_RATE`, `TTS_PITCH` |
+| Chỉnh khung hình, zoom, giới hạn phóng ảnh | `pipeline/config.py` |
+| Thêm nơi đăng video | `pipeline/publish.py`, gọi trong `pipeline/main.py` |
+
+## Biến môi trường
+
+| Biến | Ý nghĩa |
+|---|---|
+| `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Bắt buộc |
+| `UNSPLASH_ACCESS_KEY`, `PIXABAY_API_KEY` | Ảnh stock (thiếu cả hai thì video chỉ còn ảnh bài gốc / nền gradient) |
+| `TOPIC` | Tên file chủ đề trong `topics/`, mặc định `ai_news` |
+| `RENDER_ALL_STORIES` | `true` để render cả 3 story, mặc định chỉ story đầu |
+| `TMP_DIR` | Thư mục file tạm, mặc định `/tmp` (đặt khi chạy thử trên máy không có `/tmp`) |
+
+Cần `ffmpeg` / `ffprobe` trong PATH và các package: `feedparser requests edge-tts pillow`.
