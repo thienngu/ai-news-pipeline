@@ -27,25 +27,51 @@ def collect_photo_pool(
     query_plan = build_stock_queries(scene_hints)
     print(f"[INFO] Stock queries: {[q for q, _idx in query_plan]}")
 
-    # Ảnh stock chỉ khớp chữ của query ("SAT test results" ra que thử thai) nên cho Gemini xem trước khi dùng;
-    # tải dư 2 ảnh bù cho ảnh bị loại, vẫn thiếu thì tải thêm 1 lượt nữa
-    queries = iter(query_plan)
-    for spare in (2, 1):
-        need = photo_segments - len(photo_pool)
-        if need <= 0:
+    need = photo_segments - len(photo_pool)
+    if need <= 0:
+        return photo_pool
+
+    def fetch(q: str, visual_idx: int | None, count: int) -> list[tuple[str, int | None]]:
+        hits = fetch_unsplash_pool(q, need_count=count, story_context=story_context, run_id=run_id)
+        if not hits:
+            hits = fetch_pixabay_pool(q, need_count=count, story_context=story_context, run_id=run_id)
+        accepted = []
+        for p, _kind in hits:
+            temp_files.append(p)
+            if _accept_photo(p, seen_hashes):
+                accepted.append((p, visual_idx))
+        return accepted
+
+    # Ảnh stock chỉ khớp chữ của query ("SAT test results" ra que thử thai) nên cho Gemini xem trước khi dùng (1 lần/video).
+    # Mỗi cảnh lấy 2 ảnh từ cùng 1 lần tìm để ảnh bị loại có ảnh cùng cảnh thay; query bù của chủ đề giống nhau
+    # ở mọi tin (ra cùng ảnh ở mọi video) nên chỉ lấy 2 ảnh dự phòng
+    candidates: list[tuple[str, int | None]] = []
+    fillers = iter([q for q, idx in query_plan if idx is None])
+    for q, visual_idx in query_plan:
+        if visual_idx is not None:
+            candidates += fetch(q, visual_idx, 2)
+    for q in fillers:
+        candidates += fetch(q, None, 1)
+        if sum(1 for _p, v in candidates if v is None) >= 2:
             break
-        batch: list[tuple[str, int | None]] = []
-        for q, visual_idx in queries:
-            stock_hits = fetch_unsplash_pool(q, need_count=1, story_context=story_context, run_id=run_id)
-            if not stock_hits:
-                stock_hits = fetch_pixabay_pool(q, need_count=1, story_context=story_context, run_id=run_id)
-            for p, _kind in stock_hits:
-                temp_files.append(p)
-                if _accept_photo(p, seen_hashes):
-                    batch.append((p, visual_idx))
-            if len(batch) >= need + spare:
-                break
-        if not batch:
+    kept = drop_unrelated_photos(candidates, scene_hints, story_context)
+
+    # Mỗi cảnh 1 ảnh trước, rồi ảnh thứ 2 của các cảnh, cuối cùng ảnh dự phòng -> cắt bớt ở cuối vẫn đủ các cảnh
+    first, rest, seen_beats = [], [], set()
+    for p, v in kept:
+        if v is not None and v not in seen_beats:
+            seen_beats.add(v)
+            first.append((p, v))
+        else:
+            rest.append((p, v))
+    photo_pool += first + rest
+
+    # Vẫn thiếu thì lấy thêm ảnh từ query bù (ảnh công nghệ chung chung) để khỏi lặp ảnh trong video
+    for q in fillers:
+        if len(photo_pool) >= photo_segments:
             break
-        photo_pool += drop_unrelated_photos(batch, scene_hints, story_context)
+        topped = fetch(q, None, 1)
+        if topped:
+            print(f"[INFO] Topped up with unchecked filler photo for query {q!r}")
+        photo_pool += topped
     return photo_pool

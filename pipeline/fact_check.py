@@ -12,16 +12,12 @@ Fix only these problems:
 - Understated certainty or scope: a hedge the ARTICLE does not use ("may have been exposed" when the ARTICLE says "exposed"), or an action limited to some users when the ARTICLE says it applies to all.
 - A missing hedge or attribution the ARTICLE uses ("may have", "reportedly", "the company says").
 - A cause or link the ARTICLE does not state ("breached by AI" when attackers only may have used AI tools).
-- A first sentence that is speculation or a rhetorical teaser instead of a concrete fact from the ARTICLE.
-- An ending that is not one concrete action the viewer can take.
 
-When you rewrite the first sentence, make it the news itself (what changed) in under 12 words, and put any attribution in the second sentence. Do not repeat a fact or name that another sentence already says.
-
-Keep everything else exactly as it is: same voice, short spoken sentences, contractions, and length within 10 words of the draft. Never add facts that are not in the ARTICLE. If nothing needs fixing, return the draft unchanged.
+Change only the words needed to fix these problems. Do not rewrite a sentence that is already accurate, do not add sentences, and do not change style, hook or ending for any other reason. Keep the same voice, short spoken sentences, contractions, and length within 10 words of the draft. Never add facts that are not in the ARTICLE. If nothing needs fixing, return the draft unchanged.
 
 Output exactly this, in plain text with no Markdown, with every line even when it is unchanged:
 VERDICT: OK or FIXED
-CHANGE: <one line per change; omit when OK>
+CHANGE: <what was wrong and how you fixed it, under 15 words; one line per change; omit when OK>
 TITLE: <title>
 SCRIPT:
 <script>
@@ -70,7 +66,11 @@ def review_story(story: dict, articles: list[dict]) -> dict:
         return {**story, "fact_check": "FAILED (kept draft)"}
 
     verdict = re.search(r"^VERDICT:\s*(OK|FIXED)\b", reply, flags=re.MULTILINE | re.IGNORECASE)
-    changes = [m.group(1).strip() for m in re.finditer(r"^CHANGE:\s*(.+)$", reply, flags=re.MULTILINE)]
+    # Gemini đôi khi chép nguyên câu mới vào CHANGE -> cắt ngắn cho log/Telegram dễ đọc
+    changes = [
+        c if len(c) <= 140 else c[:137].rstrip() + "..."
+        for c in (m.group(1).strip() for m in re.finditer(r"^CHANGE:\s*(.+)$", reply, flags=re.MULTILINE))
+    ]
     # Dùng lại parser chính; SOURCE thêm vào để đánh dấu story đầy đủ
     parsed = extract_stories_info(f"STORY 1\n{reply}\nSOURCE: {story['source_url']}", articles)
     old_words = len(story["script"].split())

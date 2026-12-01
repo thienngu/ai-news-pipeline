@@ -10,12 +10,12 @@ from pipeline.llm import generate_text
 PHOTO_CHECK_PROMPT = """
 You are the photo editor for a vertical news video. Decide for each stock photo whether it can appear in this story's video.
 
-DROP a photo if any of these is true:
-- It has nothing to do with the story or its scene (a pregnancy test for "SAT test results", an icy branch for "a footnote in a PhD thesis").
+DROP a photo only when it is clearly wrong for this story:
+- It is about something else entirely (a pregnancy test for "SAT test results", an icy branch for "a footnote in a PhD thesis").
 - It could embarrass or upset viewers next to this story: medical, sexual, weapons, violence, death, or protests and politics the story does not mention.
-- It shows a specific brand, product, building, landmark or real person the story does not mention, so viewers would think they are involved.
+- Its main subject is a specific brand, app screen, product, building, landmark or famous person the story does not mention (a Microsoft Teams window, a soda can label, the Eiffel Tower), so viewers would think they are involved. Small logos on everyday devices, like the Apple logo on a laptop or phone, are fine.
 - It is mostly text, a word collage or an abstract pattern with no clear subject.
-KEEP photos that fit their scene, and generic scenes that suit the story's subject (for a tech story: laptops, phones, code on screens, offices).
+KEEP everything else: photos that fit their scene, photos that only loosely match their scene but still suit the story, and generic scenes that suit the story's subject (for a tech story: laptops, phones, code on screens, offices). When unsure, KEEP.
 
 STORY
 {story}
