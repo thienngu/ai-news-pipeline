@@ -50,3 +50,18 @@ pipeline/
 | `TMP_DIR` | Thư mục file tạm, mặc định `/tmp` (đặt khi chạy thử trên máy không có `/tmp`) |
 
 Cần `ffmpeg` / `ffprobe` trong PATH và các package: `feedparser requests edge-tts pillow`.
+
+## Kiểm tra trước / sau khi sửa code (golden test)
+
+[tests/golden/run_golden.py](tests/golden/run_golden.py) chạy cả pipeline với dữ liệu giả cố định (không gọi mạng, không chạy ffmpeg thật) và ghi lại mọi việc bot định làm: prompt gửi LLM, text gửi TTS, từng lệnh ffmpeg (kèm mã băm ảnh đầu vào), nội dung phụ đề, tin gửi Telegram.
+
+```
+pip install feedparser requests edge-tts pillow
+python tests/golden/run_golden.py --update   # 1. trước khi sửa: chụp ảnh chuẩn từ code hiện tại
+# 2. sửa code
+python tests/golden/run_golden.py            # 3. sau khi sửa: GIỐNG HỆT = hành vi không đổi
+```
+
+- Dùng khi dọn / tách / refactor code mà không muốn đổi hành vi. Không dùng để chấm video đẹp hay xấu.
+- Khi cố ý đổi hành vi (sửa prompt, thông số khung hình...), test sẽ báo KHÁC và chỉ ra chỗ khác đầu tiên; xem đúng ý thì chạy lại `--update`.
+- Ảnh chuẩn `tests/golden/expected.json` phụ thuộc máy (font, phiên bản Pillow) nên không commit; luôn chụp và so trên cùng một máy.
