@@ -7,6 +7,8 @@ on:
 jobs:
   run-bot:
     runs-on: ubuntu-24.04
+    # Mặc định GitHub để job treo tới 6 tiếng; lần chạy chậm nhất (Gemini quá tải, chờ thử lại) mất ~20 phút
+    timeout-minutes: 40
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -17,9 +19,12 @@ jobs:
           python-version: "3.11"
 
       - name: Install system dependencies
+        # Thường xong trong ~1 phút; máy chủ gói Ubuntu treo thì dừng sớm để chạy lại
+        timeout-minutes: 5
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
       - name: Install Python dependencies
+        timeout-minutes: 5
         run: pip install --upgrade pip && pip install feedparser requests edge-tts pillow
 
       - name: Run AI news script bot
