@@ -1,127 +1,75 @@
 import base64
-import re
 import time
 
-import requests
+import anthropic
 
-from pipeline.config import GEMINI_API_KEY
+from pipeline.config import ANTHROPIC_API_KEY
 from pipeline.script_format import build_script_prompt, clean_telegram_text
 
 
-GEMINI_ENDPOINT = (
-    "https://generativelanguage.googleapis.com/v1beta/models/"
-    "gemini-2.5-flash:generateContent"
-)
-# Prompt kèm chữ thân bài + phần "suy nghĩ" của model có thể mất hơn 60s;
-# Gemini quá tải (503) thường kéo dài cả phút nên giãn thời gian thử lại (5, 10, 20, 40, 60s)
-LLM_TIMEOUT_SECONDS = 150
+CLAUDE_MODEL = "claude-opus-5-5"
+# Opus 5.5 luôn "suy nghĩ" trước khi trả lời; effort quyết định nghĩ nhiều hay ít (mặc định của API là medium)
+CLAUDE_EFFORT = "medium"
+# Phần suy nghĩ tính chung vào giới hạn output: 3 story chỉ cần ~1500 token chữ, còn lại để dành cho suy nghĩ
+LLM_MAX_TOKENS = 16000
+LLM_TIMEOUT_SECONDS = 300
+# SDK tự thử lại khi lỗi mạng, 429, 5xx (giãn dần thời gian chờ, theo retry-after nếu server báo)
 LLM_MAX_RETRIES = 6
-
-
-class GeminiQuotaExhausted(RuntimeError):
-    """Hết hạn mức theo ngày: thử lại trong lần chạy này chỉ tốn thời gian."""
-
-
-def _api_error_info(resp: requests.Response) -> tuple[str, float | None, bool]:
-    """Đọc lỗi Google trả về: (thông báo + tên hạn mức, số giây Google bảo chờ, có phải hạn mức theo ngày)."""
-    try:
-        err = resp.json().get("error") or {}
-    except ValueError:
-        return resp.text[:300], None, False
-    details = err.get("details") or []
-    quota_ids = [v.get("quotaId", "") for d in details for v in (d.get("violations") or [])]
-    retry_delay = next((d.get("retryDelay") for d in details if d.get("retryDelay")), "")
-    m = re.match(r"([\d.]+)s$", retry_delay)
-    message = (err.get("message") or "").strip()[:300]
-    if quota_ids:
-        message += f" [quota: {', '.join(quota_ids)}]"
-    return message, float(m.group(1)) if m else None, any("PerDay" in q for q in quota_ids)
+# Lỗi báo giữa chừng khi đang stream (vd. overloaded) thì SDK không tự thử lại
+LLM_STREAM_RETRIES = 2
+LLM_STREAM_RETRY_DELAY_SECONDS = 15
 
 
 def generate_text(prompt: str, max_retries: int = LLM_MAX_RETRIES, images: list[bytes] | None = None) -> str:
-    """Gọi Gemini, trả về text thô; images = ảnh JPEG gửi kèm, đánh nhãn "Image 1", "Image 2"... theo thứ tự.
+    """Gọi Claude, trả về text thô; images = ảnh JPEG gửi kèm, đánh nhãn "Image 1", "Image 2"... theo thứ tự.
     Đổi sang AI khác: viết lại hàm này, giữ nguyên input/output."""
-    if not GEMINI_API_KEY:
-        raise ValueError("Missing GEMINI_API_KEY environment variable.")
+    if not ANTHROPIC_API_KEY:
+        raise ValueError("Missing ANTHROPIC_API_KEY environment variable.")
 
-    parts: list[dict] = [{"text": prompt}]
+    content: list[dict] = [{"type": "text", "text": prompt}]
     for i, img in enumerate(images or [], start=1):
-        parts.append({"text": f"Image {i}:"})
-        parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(img).decode("ascii")}})
+        content.append({"type": "text", "text": f"Image {i}:"})
+        content.append({
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.standard_b64encode(img).decode("ascii")},
+        })
 
-    payload = {
-        "contents": [{"parts": parts}],
-        # Phần "suy nghĩ" của Gemini 2.5 bị tính chung vào giới hạn output: không giới hạn thì có lúc nó
-        # tiêu gần hết token và script bị cắt giữa chừng. 3 story chỉ cần ~1500 token chữ.
-        "generationConfig": {
-            "temperature": 0.55,
-            "maxOutputTokens": 8192,
-            "thinkingConfig": {"thinkingBudget": 1024},
-        },
-    }
-
-    retryable_status = {429, 500, 502, 503, 504}
-    last_exc: Exception | None = None
-
-    for attempt in range(1, max_retries + 1):
-        retry_after = None
+    client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY, timeout=LLM_TIMEOUT_SECONDS, max_retries=max_retries)
+    # Stream thay vì chờ cả câu trả lời: chờ lâu dễ quá timeout rồi SDK gửi lại từ đầu (tốn thêm 1 lượt tiền).
+    # Bộ lọc an toàn của Claude có thể chặn nhầm tin về hack/an ninh mạng -> fallbacks="default" để Anthropic
+    # tự chạy lại bằng model khác thay vì trả về lời từ chối; bị chặn giữa chừng thì model khác viết tiếp trên cùng stream
+    for attempt in range(LLM_STREAM_RETRIES + 1):
         try:
-            resp = requests.post(
-                f"{GEMINI_ENDPOINT}?key={GEMINI_API_KEY}",
-                json=payload,
-                timeout=LLM_TIMEOUT_SECONDS,
-            )
-            if resp.status_code >= 400:
-                reason, retry_after, daily_quota = _api_error_info(resp)
-                print(f"[WARN] Gemini HTTP {resp.status_code}: {reason or '(no message)'}")
-                if daily_quota:
-                    raise GeminiQuotaExhausted(f"Gemini daily quota exhausted: {reason}")
-            if resp.status_code in retryable_status:
-                raise requests.HTTPError(
-                    f"{resp.status_code} Server Error for url: {GEMINI_ENDPOINT}",
-                    response=resp,
-                )
-            resp.raise_for_status()
-
-            data = resp.json()
-            candidates = data.get("candidates") or []
-            if not candidates:
-                raise RuntimeError(f"Gemini returned no candidates: {data}")
-
-            finish = candidates[0].get("finishReason", "?")
-            usage = data.get("usageMetadata") or {}
-            print(
-                f"[INFO] LLM: finish={finish}, thinking={usage.get('thoughtsTokenCount', 0)} tokens, "
-                f"output={usage.get('candidatesTokenCount', 0)} tokens"
-            )
-            if finish == "MAX_TOKENS":
-                print("[WARN] LLM output hit the token limit; incomplete stories will be skipped")
-
-            parts = candidates[0].get("content", {}).get("parts", [])
-            text = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
-            if not text:
-                raise RuntimeError("Gemini returned empty text.")
-            return text
-
-        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError, requests.HTTPError) as exc:
-            last_exc = exc
-            is_retryable = isinstance(exc, (requests.exceptions.Timeout, requests.exceptions.ConnectionError))
-            if isinstance(exc, requests.HTTPError) and exc.response is not None:
-                is_retryable = exc.response.status_code in retryable_status
-
-            if not is_retryable or attempt == max_retries:
+            with client.beta.messages.stream(
+                model=CLAUDE_MODEL,
+                max_tokens=LLM_MAX_TOKENS,
+                output_config={"effort": CLAUDE_EFFORT},
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+                messages=[{"role": "user", "content": content}],
+            ) as stream:
+                resp = stream.get_final_message()
+            break
+        except anthropic.APIStatusError as exc:
+            # Lỗi trước khi stream mở (HTTP 4xx/5xx) SDK đã tự thử lại; chỉ thử lại lỗi báo trong stream (HTTP 200)
+            if exc.status_code >= 400 or attempt == LLM_STREAM_RETRIES:
                 raise
+            print(f"[WARN] LLM stream error ({exc.message}); retrying in {LLM_STREAM_RETRY_DELAY_SECONDS}s")
+            time.sleep(LLM_STREAM_RETRY_DELAY_SECONDS)
+    print(
+        f"[INFO] LLM: stop={resp.stop_reason}, model={resp.model}, input={resp.usage.input_tokens} tokens, "
+        f"output={resp.usage.output_tokens} tokens (incl. thinking)"
+    )
+    if resp.stop_reason == "refusal":
+        raise RuntimeError(f"Claude declined the request: {resp.stop_details}")
+    if resp.stop_reason == "max_tokens":
+        print("[WARN] LLM output hit the token limit; incomplete stories will be skipped")
 
-            sleep_sec = min(60, 5 * 2 ** (attempt - 1))
-            if retry_after:
-                # Hạn mức theo phút: Google báo chính xác cần chờ bao lâu
-                sleep_sec = min(retry_after + 1, 90)
-            print(f"[WARN] Gemini attempt {attempt}/{max_retries} failed ({exc}). Retrying in {sleep_sec}s...")
-            time.sleep(sleep_sec)
-
-    if last_exc:
-        raise last_exc
-    raise RuntimeError("Unexpected failure in generate_text.")
+    # Model dự phòng viết tiếp ngay sau phần đã viết (giữa block "fallback") nên nối liền, không chèn xuống dòng
+    text = "".join(b.text for b in resp.content if b.type == "text").strip()
+    if not text:
+        raise RuntimeError("Claude returned empty text.")
+    return text
 
 
 def generate_scripts_with_gemini(articles: list[dict], max_retries: int = LLM_MAX_RETRIES) -> str:

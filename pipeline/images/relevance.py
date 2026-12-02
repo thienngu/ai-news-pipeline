@@ -41,8 +41,8 @@ def _thumbnail_jpeg(path: str, max_side: int = 512) -> bytes:
 def drop_unrelated_photos(
     photos: list[tuple[str, int | None]], scene_hints: list[str], story_context: str
 ) -> list[tuple[str, int | None]]:
-    """Gemini xem ảnh stock và loại ảnh lạc đề / dễ gây hiểu lầm mà bộ lọc theo tag không thấy được.
-    Lỗi gọi Gemini thì giữ nguyên ảnh để vẫn ra video."""
+    """LLM xem ảnh stock và loại ảnh lạc đề / dễ gây hiểu lầm mà bộ lọc theo tag không thấy được.
+    Lỗi gọi LLM thì giữ nguyên ảnh để vẫn ra video."""
     if not photos:
         return photos
     scenes = "\n".join(

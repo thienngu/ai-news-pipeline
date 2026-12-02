@@ -27,7 +27,7 @@ def main() -> None:
     stories = extract_stories_info(scripts_text, articles)
     if not stories:
         send_telegram_message(scripts_text)
-        print("[WARN] Could not parse structured stories from Gemini output; skipping video rendering.")
+        print("[WARN] Could not parse structured stories from LLM output; skipping video rendering.")
         return
     print(f"[INFO] Parsed {len(stories)} stories: {[st['title'] for st in stories]}")
 

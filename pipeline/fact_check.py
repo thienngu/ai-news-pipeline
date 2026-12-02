@@ -45,7 +45,7 @@ def _find_article(source_url: str, articles: list[dict]) -> dict | None:
 
 
 def review_story(story: dict, articles: list[dict]) -> dict:
-    """Gemini đọc lại 1 story so với chữ thân bài và sửa chỗ sai/nói quá; lỗi hoặc kết quả bất thường thì giữ bản gốc."""
+    """LLM đọc lại 1 story so với chữ thân bài và sửa chỗ sai/nói quá; lỗi hoặc kết quả bất thường thì giữ bản gốc."""
     article = _find_article(story["source_url"], articles)
     if not article or not (article.get("article_text") or article.get("summary")):
         print(f"[WARN] Fact-check skipped for {story['title']!r}: source article text not found")
@@ -66,7 +66,7 @@ def review_story(story: dict, articles: list[dict]) -> dict:
         return {**story, "fact_check": "FAILED (kept draft)"}
 
     verdict = re.search(r"^VERDICT:\s*(OK|FIXED)\b", reply, flags=re.MULTILINE | re.IGNORECASE)
-    # Gemini đôi khi chép nguyên câu mới vào CHANGE -> cắt ngắn cho log/Telegram dễ đọc
+    # LLM đôi khi chép nguyên câu mới vào CHANGE -> cắt ngắn cho log/Telegram dễ đọc
     changes = [
         c if len(c) <= 140 else c[:137].rstrip() + "..."
         for c in (m.group(1).strip() for m in re.finditer(r"^CHANGE:\s*(.+)$", reply, flags=re.MULTILINE))

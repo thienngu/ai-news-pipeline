@@ -1,6 +1,6 @@
 # ai-news-pipeline
 
-Bot tự động: lấy tin → LLM (Gemini) viết script → giọng đọc + phụ đề → chọn ảnh → render video dọc 9:16 → gửi Telegram.
+Bot tự động: lấy tin → LLM (Claude) viết script → giọng đọc + phụ đề → chọn ảnh → render video dọc 9:16 → gửi Telegram.
 Chạy hằng ngày bằng GitHub Actions ([.github/workflows/daily.yml](.github/workflows/daily.yml)), lệnh `python bot.py`.
 
 ## Cấu trúc
@@ -15,14 +15,14 @@ pipeline/
   config.py                 secrets/env, thông số khung hình
   sources.py                lấy tin RSS (+ chữ thân bài gửi kèm cho LLM)
   article_text.py           lấy chữ thân bài để LLM viết đúng nội dung bài, không chỉ dựa vào tóm tắt RSS
-  llm.py                    gọi Gemini
+  llm.py                    gọi Claude
   script_format.py          ghép prompt + parse output (STORY/TITLE/SCRIPT/VISUAL/KEY_FACT/SOURCE)
   fact_check.py             LLM đọc lại từng story so với bài gốc, sửa chỗ nói sai/nói quá
   tts.py                    giọng đọc edge-tts
   subtitles.py              phụ đề ASS/SRT
   layout.py                 quyết định ảnh phủ kín khung hay đặt trên nền mờ
   images/                   article.py (ảnh bài gốc), stock.py (Unsplash/Pixabay), filters.py, pool.py,
-                            relevance.py (Gemini xem ảnh stock, loại ảnh lạc đề / dễ gây hiểu lầm)
+                            relevance.py (LLM xem ảnh stock, loại ảnh lạc đề / dễ gây hiểu lầm)
   render/                   cards.py (header, card chữ), segment.py (1 shot pan/zoom), video.py (ghép video)
   publish.py                gửi Telegram
 ```
@@ -46,13 +46,13 @@ pipeline/
 
 | Biến | Ý nghĩa |
 |---|---|
-| `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Bắt buộc |
+| `ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Bắt buộc |
 | `UNSPLASH_ACCESS_KEY`, `PIXABAY_API_KEY` | Ảnh stock (thiếu cả hai thì video chỉ còn ảnh bài gốc / nền gradient) |
 | `TOPIC` | Tên file chủ đề trong `topics/`, mặc định `ai_news` |
 | `RENDER_ALL_STORIES` | `true` để render cả 3 story, mặc định chỉ story đầu |
 | `TMP_DIR` | Thư mục file tạm, mặc định `/tmp` (đặt khi chạy thử trên máy không có `/tmp`) |
 
-Cần `ffmpeg` / `ffprobe` trong PATH và các package: `feedparser requests edge-tts pillow`.
+Cần `ffmpeg` / `ffprobe` trong PATH và các package: `feedparser requests edge-tts pillow anthropic`.
 
 ## Kiểm tra trước / sau khi sửa code (golden test)
 

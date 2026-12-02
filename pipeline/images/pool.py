@@ -12,7 +12,7 @@ def collect_photo_pool(
     run_id: str,
     temp_files: list[str],
 ) -> list[tuple[str, int | None]]:
-    """Ảnh bài gốc trước (chỉ nguồn được phép), thiếu thì bù ảnh stock đã qua Gemini xem; đã lọc ảnh trắng/trùng.
+    """Ảnh bài gốc trước (chỉ nguồn được phép), thiếu thì bù ảnh stock đã qua LLM xem; đã lọc ảnh trắng/trùng.
     Trả về (ảnh, chỉ số VISUAL sinh ra ảnh; None = ảnh bài gốc hoặc query bù) để xếp ảnh đúng nhịp truyện."""
     photo_pool: list[tuple[str, int | None]] = []
     seen_hashes: list[int] = []
@@ -42,7 +42,7 @@ def collect_photo_pool(
                 accepted.append((p, visual_idx))
         return accepted
 
-    # Ảnh stock chỉ khớp chữ của query ("SAT test results" ra que thử thai) nên cho Gemini xem trước khi dùng (1 lần/video).
+    # Ảnh stock chỉ khớp chữ của query ("SAT test results" ra que thử thai) nên cho LLM xem trước khi dùng (1 lần/video).
     # Mỗi cảnh lấy 2 ảnh từ cùng 1 lần tìm để ảnh bị loại có ảnh cùng cảnh thay; query bù của chủ đề giống nhau
     # ở mọi tin (ra cùng ảnh ở mọi video) nên chỉ lấy 2 ảnh dự phòng
     candidates: list[tuple[str, int | None]] = []
