@@ -88,16 +88,17 @@ TTS_REPLACEMENTS = {
 }
 
 
-# Query ảnh stock dùng bù khi thiếu ảnh (sau các query lấy từ VISUAL của script)
+# Query ảnh stock dùng bù khi thiếu ảnh (sau các query lấy từ VISUAL của script); ảnh bù hiện ở mọi tin nên chọn
+# cảnh công nghệ đời thường, không phải cảnh lập trình (tin Google từng chen ảnh code PHP)
 STOCK_FALLBACK_QUERIES = [
-    "laptop code editor screen",
-    "developer desk monitor coding",
+    "hands holding smartphone screen",
+    "laptop web browser screen",
     "computer keyboard workspace",
-    "software engineer laptop office",
-    "server rack data center",
-    "coding terminal screen",
+    "hands typing laptop keyboard",
+    "tablet screen in hands",
+    "smartphone on desk next to laptop",
     "minimalist desk laptop coffee",
-    "engineer typing laptop desk",
+    "server rack data center",
 ]
 
 

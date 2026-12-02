@@ -29,7 +29,7 @@ IMAGES (the scene each image was found for)
 Answer with one line per image, then one OPENING line, and nothing else:
 <number>: KEEP
 <number>: DROP - <short reason>
-OPENING: <number of the kept image that most clearly shows the story's main company, product or device, to use as the first frame viewers see; NONE if no kept image does>
+OPENING: <number of the kept image, from any scene and not only those marked (opening frame), in which viewers would instantly recognize the story's main company, product or device, to use as the first frame they see (a large, clearly visible logo, app or device beats a small or partly hidden one); NONE if no kept image does>
 """.strip()
 
 
