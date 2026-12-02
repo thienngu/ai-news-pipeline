@@ -110,10 +110,15 @@ def build_ffmpeg_mux_cmd(
 
 
 def build_timeline(
-    photos: list[tuple[str, int | None]], shot_durations: list[float], cards: dict[int, str], n_beats: int
+    photos: list[tuple[str, int | None]],
+    shot_durations: list[float],
+    cards: dict[int, str],
+    n_beats: int,
+    opening_beats: set[int] | None = None,
 ) -> list[str]:
     """Gán file cho từng shot: shot card giữ card; shot còn lại lấy ảnh của VISUAL ứng với nhịp truyện lúc đó
-    (shot rơi vào phần thứ k/n_beats của video -> ảnh từ VISUAL thứ k); không có thì ảnh bài gốc / ảnh bù."""
+    (shot rơi vào phần thứ k/n_beats của video -> ảnh từ VISUAL thứ k); không có thì ảnh bài gốc / ảnh bù.
+    opening_beats: chỉ số các VISUAL nhắc tới chủ thể trong tiêu đề, dùng cho shot đầu khi VISUAL_1 không có ảnh."""
     total = sum(shot_durations) or 1.0
     timeline: list[str] = []
     unused = list(range(len(photos)))
@@ -129,8 +134,13 @@ def build_timeline(
         tagged = [i for i in unused if photos[i][1] is not None]
         untagged = [i for i in unused if photos[i][1] is None]
         near = [i for i in tagged if abs(photos[i][1] - beat) <= 1]
+        on_topic = [i for i in tagged if photos[i][1] in (opening_beats or set())]
         pick = None
-        if near:
+        # Shot đầu quyết định người xem có lướt qua không: thiếu ảnh VISUAL_1 thì lấy ảnh đúng chủ thể tiêu đề thay vì
+        # ảnh cảnh kế bên (video tin Google từng mở bằng ảnh "nhóm người thảo luận" vì VISUAL_1/2 không có ảnh)
+        if j == 0 and on_topic and not any(photos[i][1] == 0 for i in tagged):
+            pick = min(on_topic, key=lambda i: photos[i][1])
+        elif near:
             pick = min(near, key=lambda i: (abs(photos[i][1] - beat), photos[i][1]))
         elif untagged:
             pick = untagged[0]
@@ -357,7 +367,9 @@ def build_short_video_hybrid(
         cards = make_fact_cards(facts, card_slots, [p for p, _v in photos], run_id, temp_files)
         print(f"[INFO] Key fact cards: {[f'shot {s + 1}: {f}' for s, f in zip(card_slots, facts)]}")
 
-        timeline = build_timeline(photos, shot_durations, cards, n_beats=len(scene_hints))
+        title_stems = _content_stems(story_title)
+        opening_beats = {k for k, hint in enumerate(scene_hints) if _content_stems(hint) & title_stems}
+        timeline = build_timeline(photos, shot_durations, cards, n_beats=len(scene_hints), opening_beats=opening_beats)
         merged_bg = render_timeline(timeline, shot_durations, card_path, run_id, temp_files)
 
         bg_dur = get_audio_duration(merged_bg)

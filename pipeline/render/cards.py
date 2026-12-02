@@ -52,27 +52,32 @@ def _wrap_text_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, max
 
 
 def create_headline_card(title_text: str, out_png: str) -> None:
-    """Tạo header tiêu đề gọn gàng 960x104, dư padding phải để dễ đọc."""
-    width, height = 960, 104
+    """Card tiêu đề lớn rộng 960px đặt giữa khung ở 2 shot đầu (hook): chữ 72-80px, số/từ khóa tô vàng như card key fact."""
+    width, pad_x, pad_y = 960, 44, 40
+    measure = ImageDraw.Draw(Image.new("RGBA", (width, 10)))
+
+    # Luôn hiện đủ tiêu đề (cắt chữ làm đổi nghĩa: "College Board Says AI Helped"); dài thì thu nhỏ chữ cho vừa 3 dòng,
+    # nhỏ nhất vẫn không vừa thì cho 4 dòng
+    title = re.sub(r"\s+", " ", title_text).strip()
+    for size in (80, 76, 72, 64, 56):
+        font = _load_font(size, bold=True)
+        lines = _wrap_text_lines(measure, title, font, max_w=width - pad_x * 2, max_lines=5)
+        if len(lines) <= 3:
+            break
+    lines = lines[:4]
+
+    line_height = size + 18
+    height = pad_y * 2 + len(lines) * line_height
     card = Image.new("RGBA", (width, height), (15, 23, 42, 215))
     draw = ImageDraw.Draw(card)
-    draw.rectangle([0, 0, 10, height], fill=(56, 189, 248, 255))
-
-    # Luôn hiện đủ tiêu đề (cắt chữ làm đổi nghĩa: "College Board Says AI Helped"); dài thì thu nhỏ chữ cho vừa 2 dòng
-    title = re.sub(r"\s+", " ", title_text).strip()
-    for size in (30, 27, 24, 21):
-        font = _load_font(size, bold=True)
-        lines = _wrap_text_lines(draw, title, font, max_w=width - 72, max_lines=3)
-        if len(lines) <= 2:
-            break
-    lines = lines[:2]
-
-    line_height = size + 6
-    total_text_h = len(lines) * line_height
-    y_start = (height - total_text_h) // 2 - 1
+    draw.rectangle([0, 0, 12, height], fill=(56, 189, 248, 255))
 
     for idx_line, line in enumerate(lines):
-        draw.text((30, y_start + idx_line * line_height), line, font=font, fill=(248, 250, 252, 255))
+        x = pad_x
+        for word in line.split():
+            color = (255, 255, 0, 255) if _is_highlight_word(word) else (248, 250, 252, 255)
+            draw.text((x, pad_y + idx_line * line_height), word, font=font, fill=color)
+            x += draw.textlength(f"{word} ", font=font)
 
     card.save(out_png, "PNG")
 

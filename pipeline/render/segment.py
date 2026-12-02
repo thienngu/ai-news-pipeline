@@ -72,7 +72,7 @@ def render_image_segment(
         )
 
     if show_header and card_png and os.path.exists(card_png):
-        vf = f"{bg_chain}[base];[1:v]scale=960:-1[hdr];[base][hdr]overlay=(W-w)/2:86[vout]"
+        vf = f"{bg_chain}[base];[1:v]scale=960:-1[hdr];[base][hdr]overlay=(W-w)/2:(H-h)/2[vout]"
         cmd = [
             "ffmpeg",
             "-y",
