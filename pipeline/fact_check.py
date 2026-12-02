@@ -13,7 +13,7 @@ Fix only these problems:
 - A missing hedge or attribution the ARTICLE uses ("may have", "reportedly", "the company says").
 - A cause or link the ARTICLE does not state ("breached by AI" when attackers only may have used AI tools).
 
-Change only the words needed to fix these problems. Do not rewrite a sentence that is already accurate, do not add sentences, and do not change style, hook or ending for any other reason. Keep the same voice, short spoken sentences, contractions, and length within 10 words of the draft. Never add facts that are not in the ARTICLE. If nothing needs fixing, return the draft unchanged.
+Change only the words needed to fix these problems. Do not rewrite a sentence that is already accurate, do not add sentences, and do not change style, hook or ending for any other reason. Keep the same voice, short spoken sentences, contractions, and length within 10 words of the draft. The first sentence is the hook and must stay at 10 words or fewer: when it needs a fix, drop less important words to make room instead of lengthening it. Never make a sentence repeat a phrase or point that another sentence already makes. Never add facts that are not in the ARTICLE. If nothing needs fixing, return the draft unchanged.
 
 Output exactly this, in plain text with no Markdown, with every line even when it is unchanged:
 VERDICT: OK or FIXED

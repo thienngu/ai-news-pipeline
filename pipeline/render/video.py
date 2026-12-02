@@ -168,6 +168,13 @@ def _content_stems(text: str) -> set[str]:
     return {w[:5] for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2 and w not in _FACT_STOP_WORDS}
 
 
+# Từ chung chung trong tiêu đề, không đủ để coi một cảnh là đúng chủ thể (tin Meta Muse Charm từng mở bằng ảnh
+# đồng hồ bấm giờ chỉ vì cảnh đó có chữ "gadget" giống tiêu đề)
+_GENERIC_TITLE_STEMS = _content_stems(
+    "app apps new device gadget tool tools feature setting user users launch update model chatbot"
+)
+
+
 def _sentences(word_timings: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
     """(bắt đầu, kết thúc, nội dung) của từng câu trong lời đọc."""
     spans: list[tuple[float, float, str]] = []
@@ -367,7 +374,7 @@ def build_short_video_hybrid(
         cards = make_fact_cards(facts, card_slots, [p for p, _v in photos], run_id, temp_files)
         print(f"[INFO] Key fact cards: {[f'shot {s + 1}: {f}' for s, f in zip(card_slots, facts)]}")
 
-        title_stems = _content_stems(story_title)
+        title_stems = _content_stems(story_title) - _GENERIC_TITLE_STEMS
         opening_beats = {k for k, hint in enumerate(scene_hints) if _content_stems(hint) & title_stems}
         timeline = build_timeline(photos, shot_durations, cards, n_beats=len(scene_hints), opening_beats=opening_beats)
         merged_bg = render_timeline(timeline, shot_durations, card_path, run_id, temp_files)

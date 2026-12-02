@@ -13,9 +13,10 @@ You are the photo editor for a vertical news video. Decide for each stock photo 
 DROP a photo only when it is clearly wrong for this story:
 - It is about something else entirely (a pregnancy test for "SAT test results", an icy branch for "a footnote in a PhD thesis").
 - It could embarrass or upset viewers next to this story: medical, sexual, weapons, violence, death, or protests and politics the story does not mention.
-- Its main subject is a specific brand, app screen, product, building, landmark or famous person the story does not mention (a Microsoft Teams window, a soda can label, the Eiffel Tower), so viewers would think they are involved. Small logos on everyday devices, like the Apple logo on a laptop or phone, are fine.
+- Its main subject is a specific brand, app screen, product, building, landmark or famous person the story does not mention (a Microsoft Teams window, an Alipay payment code, a soda can label, the Eiffel Tower), so viewers would think they are involved. Small logos on everyday laptops and phones, like the Apple logo, are fine.
+- It shows a table, chart or dashboard of real figures the story does not report (COVID case counts, stock prices, election results), so viewers would read them as this story's data.
 - It is mostly text, a word collage or an abstract pattern with no clear subject.
-- It shows a different kind of device than the one the story is about, so it contradicts what viewers hear (an analog watch for a smartwatch app, a flip phone or landline for a smartphone feature).
+- It shows a different kind of device than the one the story is about, or a recognizable device from another company when the story is about one company's device, so it contradicts what viewers hear (an analog watch for a smartwatch app, a flip phone or landline for a smartphone feature, an Apple Watch for a Meta gadget).
 - It is marked (opening frame) and does not clearly show the story's main company, product or device (a game screen, an unrelated app or a generic office for a story about a specific product). The opening frame decides whether viewers keep watching, so be strict here only.
 KEEP everything else: photos that fit their scene, photos that only loosely match their scene but still suit the story, and generic scenes that suit the story's subject (for a tech story: laptops, phones, code on screens, offices). When unsure, KEEP.
 
@@ -31,7 +32,8 @@ Answer with one line per image and nothing else:
 """.strip()
 
 
-def _thumbnail_jpeg(path: str, max_side: int = 512) -> bytes:
+# Đủ lớn để Gemini đọc được chữ trong ảnh (bảng số liệu, màn hình app); ở 512px video từng lọt ảnh bảng số ca COVID
+def _thumbnail_jpeg(path: str, max_side: int = 768) -> bytes:
     with Image.open(path) as im:
         im = im.convert("RGB")
         im.thumbnail((max_side, max_side))
