@@ -4,6 +4,8 @@ import re
 from topics import topic
 
 
+HOOK_MAX_WORDS = 10
+
 # Format output cố định mà extract_stories_info đọc được; đổi ở đây phải sửa cả parser bên dưới
 SCRIPT_FORMAT_RULES = """
 STRICT FORMATTING RULES:
@@ -13,8 +15,10 @@ STRICT FORMATTING RULES:
 STORY 1
 TITLE: <Under 55 characters, clear and non-clickbait>
 
+HOOK: <First spoken sentence, 10 words or fewer>
+
 SCRIPT:
-<Spoken script ready for TTS>
+<Rest of the spoken script ready for TTS, continuing right after the hook (do not repeat the hook)>
 
 VISUAL_1: <Hook scene>
 VISUAL_2: <Incident/claim scene>
@@ -69,7 +73,7 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
         title = title_match.group(1).strip() if title_match else f"Story {idx}"
 
         script_match = re.search(
-            r"^SCRIPT:[ \t]*\r?\n?(.*?)(?=^\s*(?:VISUAL(?:_\d+)?|KEY_FACT(?:_\d+)?|SOURCE|STORY\s+\d+)\b|\Z)",
+            r"^SCRIPT:[ \t]*\r?\n?(.*?)(?=^\s*(?:HOOK|VISUAL(?:_\d+)?|KEY_FACT(?:_\d+)?|SOURCE|STORY\s+\d+)\b|\Z)",
             block,
             flags=re.MULTILINE | re.DOTALL,
         )
@@ -78,6 +82,17 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
             script_body = script_match.group(1).strip()
             script_body = re.sub(r"\n+", " ", script_body)
             script_body = re.sub(r"\s{2,}", " ", script_body).strip()
+
+        # Câu mở đầu viết thành dòng HOOK riêng thì LLM giữ đúng giới hạn số từ hơn (gộp trong SCRIPT nó viết 19-26 từ);
+        # lời đọc = HOOK + SCRIPT, bỏ qua nếu SCRIPT đã lặp lại HOOK ở đầu
+        hook_match = re.search(r"^HOOK:\s*(.+)$", block, flags=re.MULTILINE)
+        hook = hook_match.group(1).strip() if hook_match else ""
+        if hook:
+            if not script_body.lower().startswith(hook.lower().rstrip(".!?")):
+                script_body = f"{hook} {script_body}".strip()
+            hook_words = len(hook.split())
+            if hook_words > HOOK_MAX_WORDS:
+                print(f"[WARN] {title!r}: hook has {hook_words} words (limit {HOOK_MAX_WORDS}): {hook}")
 
         visual_list = [
             m.group(1).strip()

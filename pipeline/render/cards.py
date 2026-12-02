@@ -101,11 +101,15 @@ def create_fact_card(fact_text: str, out_jpg: str, bg_path: str | None = None) -
     bg = ImageEnhance.Brightness(bg.filter(ImageFilter.GaussianBlur(radius=30))).enhance(0.35)
     draw = ImageDraw.Draw(bg)
 
-    # Chữ nằm trong vùng giữa an toàn, không bị mất khi lia/zoom
-    font = _load_font(84, bold=True)
+    # Chữ nằm trong vùng giữa an toàn, không bị mất khi lia/zoom; dài thì thu nhỏ chữ cho vừa 4 dòng, không cắt chữ
+    # (trước đây cắt mất chữ cuối: "Gray Swan is tracking seventeen benchmarks in")
     text_x, bar_x = 170, 140
-    lines = _wrap_text_lines(draw, fact_text, font, max_w=w - text_x - bar_x, max_lines=4)
-    line_h = 110
+    for size in (84, 76, 68, 60):
+        font = _load_font(size, bold=True)
+        lines = _wrap_text_lines(draw, fact_text, font, max_w=w - text_x - bar_x, max_lines=5)
+        if len(lines) <= 4:
+            break
+    line_h = size + 26
     block_h = len(lines) * line_h
     y0 = (h - block_h) // 2
     draw.rectangle([bar_x, y0 - 10, bar_x + 12, y0 + block_h], fill=(56, 189, 248))

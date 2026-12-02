@@ -15,6 +15,8 @@ DROP a photo only when it is clearly wrong for this story:
 - It could embarrass or upset viewers next to this story: medical, sexual, weapons, violence, death, or protests and politics the story does not mention.
 - Its main subject is a specific brand, app screen, product, building, landmark or famous person the story does not mention (a Microsoft Teams window, a soda can label, the Eiffel Tower), so viewers would think they are involved. Small logos on everyday devices, like the Apple logo on a laptop or phone, are fine.
 - It is mostly text, a word collage or an abstract pattern with no clear subject.
+- It shows a different kind of device than the one the story is about, so it contradicts what viewers hear (an analog watch for a smartwatch app, a flip phone or landline for a smartphone feature).
+- It is marked (opening frame) and does not clearly show the story's main company, product or device (a game screen, an unrelated app or a generic office for a story about a specific product). The opening frame decides whether viewers keep watching, so be strict here only.
 KEEP everything else: photos that fit their scene, photos that only loosely match their scene but still suit the story, and generic scenes that suit the story's subject (for a tech story: laptops, phones, code on screens, offices). When unsure, KEEP.
 
 STORY
@@ -47,6 +49,7 @@ def drop_unrelated_photos(
         return photos
     scenes = "\n".join(
         f"{i}: {scene_hints[v] if v is not None and v < len(scene_hints) else 'general filler'}"
+        f"{' (opening frame)' if v == 0 else ''}"
         for i, (_p, v) in enumerate(photos, start=1)
     )
     t0 = time.perf_counter()
