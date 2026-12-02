@@ -26,9 +26,10 @@ STORY
 IMAGES (the scene each image was found for)
 {scenes}
 
-Answer with one line per image and nothing else:
+Answer with one line per image, then one OPENING line, and nothing else:
 <number>: KEEP
 <number>: DROP - <short reason>
+OPENING: <number of the kept image that most clearly shows the story's main company, product or device, to use as the first frame viewers see; NONE if no kept image does>
 """.strip()
 
 
@@ -46,6 +47,7 @@ def drop_unrelated_photos(
     photos: list[tuple[str, int | None]], scene_hints: list[str], story_context: str
 ) -> list[tuple[str, int | None]]:
     """Gemini xem ảnh stock và loại ảnh lạc đề / dễ gây hiểu lầm mà bộ lọc theo tag không thấy được.
+    Ảnh Gemini chọn làm khung hình đầu được đưa lên đầu danh sách và gắn nhãn VISUAL_1 để build_timeline dùng cho shot đầu.
     Lỗi gọi Gemini thì giữ nguyên ảnh để vẫn ra video."""
     if not photos:
         return photos
@@ -85,4 +87,12 @@ def drop_unrelated_photos(
     )
     for line in dropped:
         print(f"[INFO]   - dropped {line}")
+
+    # Đoán ảnh mở đầu theo chữ của cảnh từng để lọt ảnh điện thoại cắm trên cát cho tin Google; Gemini nhìn ảnh chọn chắc hơn
+    opening = re.search(r"^[^\w\n]*OPENING[^\w\n]*(\d+)", reply, flags=re.MULTILINE | re.IGNORECASE)
+    pick = int(opening.group(1)) if opening else 0
+    if 1 <= pick <= len(photos) and verdicts.get(pick, ("KEEP", ""))[0] == "KEEP":
+        path, v = photos[pick - 1]
+        kept = [(path, 0)] + [(p, w) for p, w in kept if p != path]
+        print(f"[INFO]   - opening frame: {os.path.basename(path)}{'' if v is None else f'[V{v + 1}]'}")
     return kept
