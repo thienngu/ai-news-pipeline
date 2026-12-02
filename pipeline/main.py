@@ -1,6 +1,6 @@
 import time
 
-from pipeline.config import RENDER_ALL_STORIES, TMP_DIR, TTS_VOICE
+from pipeline.config import RENDER_ALL_STORIES, TMP_DIR
 from pipeline.fact_check import review_story
 from pipeline.llm import generate_scripts_with_gemini
 from pipeline.publish import send_telegram_message, send_telegram_video, send_youtube_post_draft
@@ -45,10 +45,10 @@ def main() -> None:
         mp4_path = f"{TMP_DIR}/story_{idx}.mp4"
         try:
             t0 = time.perf_counter()
-            word_timings = generate_mp3(st["script"], mp3_path)
+            word_timings, voice = generate_mp3(st["script"], mp3_path)
             duration = get_audio_duration(mp3_path)
             print(
-                f"[INFO] TTS: {duration:.1f}s audio, {len(word_timings)} words, voice {TTS_VOICE} "
+                f"[INFO] TTS: {duration:.1f}s audio, {len(word_timings)} words, voice {voice} "
                 f"in {time.perf_counter() - t0:.1f}s"
             )
             create_srt_from_script(st["script"], duration, srt_path)
@@ -65,7 +65,7 @@ def main() -> None:
                 key_facts=st.get("key_facts"),
             )
             # Ghi giọng vào caption Telegram để biết video đăng lên thuộc nhóm thử nghiệm giọng nào
-            caption = f"{st['title']}\n{st['source_url']}\nVoice: {TTS_VOICE}"
+            caption = f"{st['title']}\n{st['source_url']}\nVoice: {voice}"
             send_telegram_video(mp4_path, caption=caption)
             send_youtube_post_draft(st["title"], st["source_url"])
             print(f"[INFO] Story {idx}/{len(targets)} done in {time.perf_counter() - t_story:.1f}s")

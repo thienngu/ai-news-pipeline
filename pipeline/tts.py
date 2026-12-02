@@ -3,11 +3,17 @@ import difflib
 import os
 import re
 import subprocess
+import time
 
+import aiohttp
 import edge_tts
 
-from pipeline.config import TTS_PITCH, TTS_RATE, TTS_VOICE
+from pipeline.config import DEFAULT_TTS_VOICES, TTS_PITCH, TTS_RATE, TTS_VOICE
 from topics import topic
+
+# Dịch vụ đọc của Edge thỉnh thoảng ngắt kết nối trước khi gửi audio (lỗi tạm / chặn IP máy GitHub):
+# thử lại sau 5s rồi 15s, lần cuối đổi sang giọng còn lại
+TTS_RETRY_DELAYS_SECONDS = (5, 15)
 
 
 def prepare_text_for_tts(text: str) -> str:
@@ -117,12 +123,23 @@ def _prepend_silence(mp3_path: str, seconds: float) -> None:
     os.replace(padded, mp3_path)
 
 
-def generate_mp3(text: str, output_path: str, voice: str = TTS_VOICE) -> list[tuple[float, float, str]]:
-    """Tạo MP3 (có khoảng lặng đầu), trả về mốc thời gian theo từng từ gốc của script (rỗng nếu TTS không trả mốc)."""
+def generate_mp3(text: str, output_path: str, voice: str = TTS_VOICE) -> tuple[list[tuple[float, float, str]], str]:
+    """Tạo MP3 (có khoảng lặng đầu), trả về (mốc thời gian theo từng từ gốc của script, giọng thực tế đã dùng);
+    mốc rỗng nếu TTS không trả mốc."""
     parent = os.path.dirname(output_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    spoken = asyncio.run(_synth_mp3_async(text, output_path, voice))
+    backup_voice = next((v for v in DEFAULT_TTS_VOICES if v != voice), voice)
+    for attempt, delay in enumerate((*TTS_RETRY_DELAYS_SECONDS, None), start=1):
+        use_voice = voice if delay is not None else backup_voice
+        try:
+            spoken = asyncio.run(_synth_mp3_async(text, output_path, use_voice))
+            break
+        except (edge_tts.exceptions.EdgeTTSException, aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            if delay is None:
+                raise
+            print(f"[WARN] TTS attempt {attempt} failed ({type(exc).__name__}: {exc}); retrying in {delay}s")
+            time.sleep(delay)
     _prepend_silence(output_path, SPEECH_LEAD_IN_SECONDS)
     lead = SPEECH_LEAD_IN_SECONDS
-    return [(s + lead, e + lead, w) for s, e, w in align_script_words(text, spoken)]
+    return [(s + lead, e + lead, w) for s, e, w in align_script_words(text, spoken)], use_voice
