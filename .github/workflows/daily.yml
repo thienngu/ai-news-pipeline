@@ -8,6 +8,10 @@ on:
         description: "Ra video cho cả 3 story (bỏ chọn để chỉ ra story đầu khi chạy thử, đỡ tốn quota Gemini)"
         type: boolean
         default: true
+      skip_keywords:
+        description: "Bỏ bài có tiêu đề chứa các từ này, cách nhau dấu phẩy (tin đã làm video), vd: Instagram,Dots,Gemini 4"
+        type: string
+        default: ""
 
 jobs:
   run-bot:
@@ -42,6 +46,7 @@ jobs:
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
           # Mặc định ra video cho cả 3 story để chọn cái tốt nhất mà đăng
           RENDER_ALL_STORIES: ${{ inputs.all_stories }}
+          SKIP_KEYWORDS: ${{ inputs.skip_keywords }}
           # In log ngay từng dòng (mặc định Python gom lại in một lượt, nhìn như bot bị treo)
           PYTHONUNBUFFERED: "1"
         run: python bot.py
