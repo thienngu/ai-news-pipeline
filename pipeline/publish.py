@@ -50,8 +50,8 @@ def send_telegram_message(text: str, parse_mode: str | None = None) -> None:
     print(f"[INFO] Telegram: sent text ({len(chunks)} message(s))")
 
 
-def send_youtube_post_draft(title: str, source_url: str) -> None:
-    """Gửi bản soạn sẵn tiêu đề / mô tả / tag để copy khi đăng YouTube (chạm vào khối chữ monospace là copy)."""
+def send_youtube_post_draft(title: str, source_url: str, comment: str = "") -> None:
+    """Gửi bản soạn sẵn tiêu đề / mô tả / tag / comment ghim để copy khi đăng YouTube (chạm vào khối chữ monospace là copy)."""
     description = f"{topic.YOUTUBE_DESCRIPTION_INTRO}\n\nSource: {source_url}\n\n{topic.YOUTUBE_HASHTAGS}"
     text = (
         "YouTube post (tap a block to copy)\n\n"
@@ -59,6 +59,8 @@ def send_youtube_post_draft(title: str, source_url: str) -> None:
         f"DESCRIPTION\n<pre>{html.escape(description)}</pre>\n\n"
         f"TAGS\n<code>{html.escape(topic.YOUTUBE_TAGS)}</code>"
     )
+    if comment:
+        text += f"\n\nPINNED COMMENT\n<code>{html.escape(comment)}</code>"
     send_telegram_message(text, parse_mode="HTML")
 
 

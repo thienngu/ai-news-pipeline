@@ -67,7 +67,7 @@ def main() -> None:
             # Ghi giọng vào caption Telegram để biết video đăng lên thuộc nhóm thử nghiệm giọng nào
             caption = f"{st['title']}\n{st['source_url']}\nVoice: {voice}"
             send_telegram_video(mp4_path, caption=caption)
-            send_youtube_post_draft(st["title"], st["source_url"])
+            send_youtube_post_draft(st["title"], st["source_url"], st.get("comment", ""))
             print(f"[INFO] Story {idx}/{len(targets)} done in {time.perf_counter() - t_story:.1f}s")
         finally:
             for p in (mp3_path, srt_path, mp4_path):

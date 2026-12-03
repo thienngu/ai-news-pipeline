@@ -28,6 +28,7 @@ VISUAL_5: <Impact scene>
 VISUAL_6: <Practical workflow/takeaway scene>
 KEY_FACT_1: <Concrete on-screen fact, max 8 words>
 KEY_FACT_2: <Optional second concrete fact, max 8 words; omit this line if there is none>
+COMMENT: <Pinned comment from the channel, separate from the script: one short question under 20 words asking viewers' opinion or experience about this story; no facts beyond the script, no links, no emojis>
 SOURCE: <Source URL>
 """
 
@@ -73,7 +74,7 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
         title = title_match.group(1).strip() if title_match else f"Story {idx}"
 
         script_match = re.search(
-            r"^SCRIPT:[ \t]*\r?\n?(.*?)(?=^\s*(?:HOOK|VISUAL(?:_\d+)?|KEY_FACT(?:_\d+)?|SOURCE|STORY\s+\d+)\b|\Z)",
+            r"^SCRIPT:[ \t]*\r?\n?(.*?)(?=^\s*(?:HOOK|VISUAL(?:_\d+)?|KEY_FACT(?:_\d+)?|COMMENT|SOURCE|STORY\s+\d+)\b|\Z)",
             block,
             flags=re.MULTILINE | re.DOTALL,
         )
@@ -105,6 +106,7 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
             for m in re.finditer(r"^KEY_FACT(?:_\d+)?:\s*(.+)$", block, flags=re.MULTILINE)
             if m.group(1).strip()
         ][:2]
+        comment_match = re.search(r"^COMMENT:\s*(.+)$", block, flags=re.MULTILINE)
 
         source_match = re.search(r"^SOURCE:\s*(https?://\S+)", block, flags=re.MULTILINE)
         if not source_match:
@@ -121,6 +123,7 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
                     "visual": visual_hint,
                     "visuals": visual_list,
                     "key_facts": key_facts,
+                    "comment": comment_match.group(1).strip() if comment_match else "",
                     "source_url": source_url,
                 }
             )

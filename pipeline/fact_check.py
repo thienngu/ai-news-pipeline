@@ -7,7 +7,7 @@ REVIEW_PROMPT = """
 You are a strict fact-checker and editor for a short news video. Compare the DRAFT with the ARTICLE.
 
 Fix only these problems:
-- A claim in TITLE, SCRIPT or KEY_FACT that the ARTICLE does not state.
+- A claim in TITLE, SCRIPT, KEY_FACT or COMMENT that the ARTICLE does not state.
 - Overstated certainty, scope or defaults (an opt-out setting described as something that "won't happen anymore", "may have" turned into "did").
 - Wrong timing: something the ARTICLE says is coming, rolling out, planned or arriving soon described as available now, or an instruction viewers cannot follow yet ("open the app and tap the new tab" when the ARTICLE says the redesign is coming first to some users).
 - Understated certainty or scope: a hedge the ARTICLE does not use ("may have been exposed" when the ARTICLE says "exposed"), or an action limited to some users when the ARTICLE says it applies to all.
@@ -24,6 +24,7 @@ SCRIPT:
 <script>
 KEY_FACT_1: <fact>
 KEY_FACT_2: <optional second fact>
+COMMENT: <comment>
 
 ARTICLE
 Title: {article_title}
@@ -36,6 +37,7 @@ TITLE: {title}
 SCRIPT:
 {script}
 {key_facts}
+COMMENT: {comment}
 """.strip()
 
 
@@ -69,6 +71,7 @@ def review_story(story: dict, articles: list[dict]) -> dict:
         title=story["title"],
         script=story["script"],
         key_facts="\n".join(f"KEY_FACT_{k}: {f}" for k, f in enumerate(story.get("key_facts") or [], 1)),
+        comment=story.get("comment", ""),
     )
     try:
         reply = generate_text(prompt)
@@ -98,6 +101,7 @@ def review_story(story: dict, articles: list[dict]) -> dict:
     # Reply thiếu dòng TITLE/KEY_FACT thì parser trả tên mặc định "Story N" / list rỗng -> giữ của bản nháp
     title = fixed["title"] if re.search(r"^TITLE:[ \t]*\S", reply, flags=re.MULTILINE) else story["title"]
     key_facts = fixed["key_facts"] or story.get("key_facts") or []
+    comment = fixed["comment"] or story.get("comment", "")
     print(f"[INFO] Fact-check {story['title']!r}: FIXED ({len(changes)} change(s)) -> {title!r}")
     for change in changes:
         print(f"[INFO]   - {change}")
@@ -106,5 +110,6 @@ def review_story(story: dict, articles: list[dict]) -> dict:
         "title": title,
         "script": fixed["script"],
         "key_facts": key_facts,
+        "comment": comment,
         "fact_check": "FIXED: " + "; ".join(changes) if changes else "FIXED",
     }
