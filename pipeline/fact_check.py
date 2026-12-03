@@ -1,7 +1,7 @@
 import re
 
 from pipeline.llm import generate_text
-from pipeline.script_format import extract_stories_info
+from pipeline.script_format import HOOK_MAX_WORDS, extract_stories_info
 
 REVIEW_PROMPT = """
 You are a strict fact-checker and editor for a short news video. Compare the DRAFT with the ARTICLE.
@@ -11,7 +11,7 @@ Fix only these problems:
 - Overstated certainty, scope or defaults (an opt-out setting described as something that "won't happen anymore", "may have" turned into "did").
 - Understated certainty or scope: a hedge the ARTICLE does not use ("may have been exposed" when the ARTICLE says "exposed"), or an action limited to some users when the ARTICLE says it applies to all.
 - A missing hedge or attribution the ARTICLE uses ("may have", "reportedly", "the company says").
-- A cause or link the ARTICLE does not state ("breached by AI" when attackers only may have used AI tools).
+- A cause or link the ARTICLE does not state ("breached by AI" when attackers only may have used AI tools).{hook_problem}
 
 Change only the words needed to fix these problems. Do not rewrite a sentence that is already accurate, do not add sentences, and do not change style, hook or ending for any other reason. Keep the same voice, short spoken sentences, contractions, and length within 10 words of the draft, except when you delete an unsupported claim. When a claim is not in the ARTICLE, delete it (the whole sentence if needed) instead of filling the gap with a point the script already makes. The first sentence is the hook and must stay at 10 words or fewer: when it needs a fix, drop less important words to make room instead of lengthening it. Never make a sentence repeat a phrase or point that another sentence already makes. Never add facts that are not in the ARTICLE. If nothing needs fixing, return the draft unchanged.
 
@@ -51,7 +51,17 @@ def review_story(story: dict, articles: list[dict]) -> dict:
         print(f"[WARN] Fact-check skipped for {story['title']!r}: source article text not found")
         return {**story, "fact_check": "SKIPPED (no article text)"}
 
+    # Gemini viết script hay để câu mở đầu 11-13 từ dù prompt đòi tối đa 10; đếm sẵn số từ vì model đếm từ không chính xác
+    first_sentence = re.match(r"(.+?[.!?])(?:\s|$)", story["script"])
+    hook_words = len(first_sentence.group(1).split()) if first_sentence else 0
+    hook_problem = (
+        f"\n- The first sentence (the hook) has {hook_words} words: shorten it to {HOOK_MAX_WORDS} words or fewer by "
+        "dropping less important words, keeping the company or product name and the main fact."
+        if hook_words > HOOK_MAX_WORDS
+        else ""
+    )
     prompt = REVIEW_PROMPT.format(
+        hook_problem=hook_problem,
         article_title=article.get("title", ""),
         article_summary=article.get("summary", ""),
         article_text=article.get("article_text") or "(not available)",

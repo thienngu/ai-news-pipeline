@@ -72,7 +72,9 @@ def render_image_segment(
         )
 
     if show_header and card_png and os.path.exists(card_png):
-        vf = f"{bg_chain}[base];[1:v]scale=960:-1[hdr];[base][hdr]overlay=(W-w)/2:(H-h)/2[vout]"
+        # Card đặt ở phần trên (15% chiều cao, dưới các nút của YouTube) chứ không giữa khung: ảnh mở đầu thường có
+        # logo/thiết bị ở giữa, card giữa khung từng che mất logo Google trên màn hình điện thoại
+        vf = f"{bg_chain}[base];[1:v]scale=960:-1[hdr];[base][hdr]overlay=(W-w)/2:H*0.15[vout]"
         cmd = [
             "ffmpeg",
             "-y",
