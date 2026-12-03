@@ -22,8 +22,6 @@ TTS_VOICE = _pick_voice(os.environ.get("TTS_VOICE", ""), datetime.datetime.now(d
 TTS_RATE = os.environ.get("TTS_RATE", "+5%").strip()
 TTS_PITCH = os.environ.get("TTS_PITCH", "+0Hz").strip()
 RENDER_ALL_STORIES = os.environ.get("RENDER_ALL_STORIES", "false").strip().lower() == "true"
-# Từ khóa cách nhau dấu phẩy: bỏ bài có tiêu đề chứa từ đó (tin đã làm video mà vẫn còn trong khung 24h)
-SKIP_KEYWORDS = [k.strip().lower() for k in os.environ.get("SKIP_KEYWORDS", "").split(",") if k.strip()]
 # Thư mục file tạm: mặc định /tmp (GitHub Actions); đặt env TMP_DIR để chạy thử ở máy khác
 TMP_DIR = os.environ.get("TMP_DIR", "/tmp").strip().rstrip("/") or "/tmp"
 
