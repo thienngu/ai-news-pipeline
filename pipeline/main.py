@@ -1,6 +1,6 @@
 import time
 
-from pipeline.config import RENDER_ALL_STORIES, TMP_DIR
+from pipeline.config import RENDER_ALL_STORIES, SKIP_KEYWORDS, TMP_DIR
 from pipeline.fact_check import review_story
 from pipeline.llm import generate_scripts_with_gemini
 from pipeline.publish import send_telegram_message, send_telegram_video, send_youtube_post_draft
@@ -16,7 +16,7 @@ from topics import TOPIC_NAME
 def main() -> None:
     t_start = time.perf_counter()
     print(f"[INFO] Topic: {TOPIC_NAME}")
-    articles = fetch_articles(hours=24, max_items=12)
+    articles = fetch_articles(hours=24, max_items=12, skip_keywords=SKIP_KEYWORDS)
     if not articles:
         raise RuntimeError("No AI articles fetched from RSS feeds.")
 

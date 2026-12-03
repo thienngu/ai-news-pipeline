@@ -52,6 +52,7 @@ pipeline/
 | `UNSPLASH_ACCESS_KEY`, `PIXABAY_API_KEY` | Ảnh stock (thiếu cả hai thì video chỉ còn ảnh bài gốc / nền gradient) |
 | `TOPIC` | Tên file chủ đề trong `topics/`, mặc định `ai_news` |
 | `RENDER_ALL_STORIES` | `true` để render cả 3 story, mặc định chỉ story đầu |
+| `SKIP_KEYWORDS` | Từ khóa cách nhau dấu phẩy: bỏ bài có tiêu đề chứa từ đó (tin đã làm video), vd `Instagram,Dots,Gemini 4` |
 | `TMP_DIR` | Thư mục file tạm, mặc định `/tmp` (đặt khi chạy thử trên máy không có `/tmp`) |
 
 Cần `ffmpeg` / `ffprobe` trong PATH và các package: `feedparser requests edge-tts pillow`.
