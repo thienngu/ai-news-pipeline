@@ -15,6 +15,9 @@ from pipeline.render.segment import render_image_segment
 from pipeline.subtitles import DANGLING_WORDS, create_ass_from_script
 from pipeline.utils import _make_run_id, _safe_remove, get_audio_duration
 
+# Số shot đầu có card tiêu đề (phần trên khung)
+HEADER_SHOTS = 2
+
 
 def pick_bgm_file(bgm_dir: str = "assets/bgm") -> str | None:
     """Chọn ngẫu nhiên 1 file nhạc nền trong thư mục (nếu có)."""
@@ -115,10 +118,12 @@ def build_timeline(
     cards: dict[int, str],
     n_beats: int,
     opening_beats: set[int] | None = None,
+    no_header_photos: set[str] | None = None,
 ) -> list[str]:
     """Gán file cho từng shot: shot card giữ card; shot còn lại lấy ảnh của VISUAL ứng với nhịp truyện lúc đó
     (shot rơi vào phần thứ k/n_beats của video -> ảnh từ VISUAL thứ k); không có thì ảnh bài gốc / ảnh bù.
-    opening_beats: chỉ số các VISUAL nhắc tới chủ thể trong tiêu đề, dùng cho shot đầu khi VISUAL_1 không có ảnh."""
+    opening_beats: chỉ số các VISUAL nhắc tới chủ thể trong tiêu đề, dùng cho shot đầu khi VISUAL_1 không có ảnh.
+    no_header_photos: ảnh không dùng ở các shot có card tiêu đề (ảnh người thật: card che mặt)."""
     total = sum(shot_durations) or 1.0
     timeline: list[str] = []
     unused = list(range(len(photos)))
@@ -131,8 +136,9 @@ def build_timeline(
             timeline.append(cards[j])
             continue
         beat = min(int(mid / total * n_beats), n_beats - 1) if n_beats else 0
-        tagged = [i for i in unused if photos[i][1] is not None]
-        untagged = [i for i in unused if photos[i][1] is None]
+        usable = [i for i in unused if j >= HEADER_SHOTS or photos[i][0] not in (no_header_photos or set())]
+        tagged = [i for i in usable if photos[i][1] is not None]
+        untagged = [i for i in usable if photos[i][1] is None]
         near = [i for i in tagged if abs(photos[i][1] - beat) <= 1]
         on_topic = [i for i in tagged if photos[i][1] in (opening_beats or set())]
         pick = None
@@ -296,7 +302,7 @@ def render_timeline(
             seg_out,
             mode=mode_val,
             card_png=card_path,
-            show_header=(i < 2),
+            show_header=(i < HEADER_SHOTS),
         )
         segment_mp4s.append(seg_out)
         temp_files.append(seg_out)
@@ -392,7 +398,10 @@ def build_short_video_hybrid(
         print(f"[INFO] Key fact cards: {[f'shot {s + 1}: {f}' for s, f in zip(card_slots, facts)]}")
 
         opening_beats ={k for k, hint in enumerate(scene_hints) if _content_stems(hint) & title_stems}
-        timeline = build_timeline(photos, shot_durations, cards, n_beats=len(scene_hints), opening_beats=opening_beats)
+        timeline = build_timeline(
+            photos, shot_durations, cards, n_beats=len(scene_hints), opening_beats=opening_beats,
+            no_header_photos=set(credits),
+        )
         merged_bg = render_timeline(timeline, shot_durations, card_path, run_id, temp_files)
 
         bg_dur = get_audio_duration(merged_bg)
