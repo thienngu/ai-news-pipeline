@@ -9,6 +9,7 @@ You are a strict fact-checker and editor for a short news video. Compare the DRA
 Fix only these problems:
 - A claim in TITLE, SCRIPT or KEY_FACT that the ARTICLE does not state.
 - Overstated certainty, scope or defaults (an opt-out setting described as something that "won't happen anymore", "may have" turned into "did").
+- Wrong timing: something the ARTICLE says is coming, rolling out, planned or arriving soon described as available now, or an instruction viewers cannot follow yet ("open the app and tap the new tab" when the ARTICLE says the redesign is coming first to some users).
 - Understated certainty or scope: a hedge the ARTICLE does not use ("may have been exposed" when the ARTICLE says "exposed"), or an action limited to some users when the ARTICLE says it applies to all.
 - A missing hedge or attribution the ARTICLE uses ("may have", "reportedly", "the company says").
 - A cause or link the ARTICLE does not state ("breached by AI" when attackers only may have used AI tools).{hook_problem}
