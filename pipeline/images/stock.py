@@ -1,3 +1,4 @@
+import random
 import re
 import uuid
 
@@ -39,7 +40,9 @@ def build_stock_queries(scene_hints: list[str]) -> list[tuple[str, int | None]]:
     return plan + [(q, None) for q in topic.STOCK_FALLBACK_QUERIES]
 
 
-def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = "", run_id: str = "") -> list[tuple[str, str]]:
+def fetch_unsplash_pool(
+    query: str, need_count: int = 3, story_context: str = "", run_id: str = "", shuffle: bool = False
+) -> list[tuple[str, str]]:
     if not UNSPLASH_ACCESS_KEY or need_count <= 0:
         return []
     rid = run_id or _make_run_id()
@@ -55,6 +58,9 @@ def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = ""
     except Exception as exc:
         print(f"[WARN] Unsplash search failed ({query}): {exc}")
         return []
+    # Cùng query thì kết quả trả về cùng thứ tự: query "<thương hiệu> logo" từng cho mọi tin Google cùng mở bằng 1 ảnh cốc
+    if shuffle:
+        random.shuffle(results)
 
     out: list[tuple[str, str]] = []
     for item in results:
@@ -93,7 +99,9 @@ def fetch_unsplash_pool(query: str, need_count: int = 3, story_context: str = ""
     return out
 
 
-def fetch_pixabay_pool(query: str, need_count: int = 3, story_context: str = "", run_id: str = "") -> list[tuple[str, str]]:
+def fetch_pixabay_pool(
+    query: str, need_count: int = 3, story_context: str = "", run_id: str = "", shuffle: bool = False
+) -> list[tuple[str, str]]:
     if not PIXABAY_API_KEY or need_count <= 0:
         return []
     rid = run_id or _make_run_id()
@@ -115,6 +123,8 @@ def fetch_pixabay_pool(query: str, need_count: int = 3, story_context: str = "",
     except Exception as exc:
         print(f"[WARN] Pixabay search failed ({query}): {exc}")
         return []
+    if shuffle:
+        random.shuffle(hits)
 
     out: list[tuple[str, str]] = []
     for hit in hits:

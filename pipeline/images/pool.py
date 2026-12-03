@@ -37,9 +37,11 @@ def collect_photo_pool(
         return photo_pool
 
     def fetch(q: str, visual_idx: int | None, count: int) -> list[tuple[str, int | None]]:
-        hits = fetch_unsplash_pool(q, need_count=count, story_context=story_context, run_id=run_id)
+        # Query logo giống nhau ở mọi tin cùng hãng -> chọn ngẫu nhiên trong kết quả để mỗi video mở bằng ảnh khác
+        shuffle = q == opening_query
+        hits = fetch_unsplash_pool(q, need_count=count, story_context=story_context, run_id=run_id, shuffle=shuffle)
         if not hits:
-            hits = fetch_pixabay_pool(q, need_count=count, story_context=story_context, run_id=run_id)
+            hits = fetch_pixabay_pool(q, need_count=count, story_context=story_context, run_id=run_id, shuffle=shuffle)
         accepted = []
         for p, _kind in hits:
             temp_files.append(p)
