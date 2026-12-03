@@ -355,9 +355,21 @@ def build_short_video_hybrid(
         facts = [f.strip() for f in (key_facts or []) if f and f.strip()][:2]
         photo_segments = target_segments - len(facts)
 
+        title_stems = _content_stems(story_title) - _GENERIC_TITLE_STEMS
+        # Query ngắn "<thương hiệu> logo" cho ảnh mở đầu: query 5 từ của VISUAL_1 hay ra điện thoại chung chung (tin Gemini
+        # từng mở bằng ảnh điện thoại cắm trên cát); chỉ dùng khi từ đầu của VISUAL_1 là tên có trong tiêu đề
+        first_word = next(iter(re.findall(r"[a-z0-9]+", scene_hints[0].lower())), "")
+        opening_query = f"{first_word} logo" if first_word[:5] in title_stems else None
         t0 = time.perf_counter()
         photos = collect_photo_pool(
-            article_url, scene_hints, story_context, photo_segments, run_id, temp_files
+            article_url,
+            scene_hints,
+            story_context,
+            photo_segments,
+            run_id,
+            temp_files,
+            opening_query=opening_query,
+            title_stems=title_stems,
         )[:photo_segments]
         print(f"[INFO] Collected {len(photos)}/{photo_segments} photos in {time.perf_counter() - t0:.1f}s")
         if not photos:
@@ -374,8 +386,7 @@ def build_short_video_hybrid(
         cards = make_fact_cards(facts, card_slots, [p for p, _v in photos], run_id, temp_files)
         print(f"[INFO] Key fact cards: {[f'shot {s + 1}: {f}' for s, f in zip(card_slots, facts)]}")
 
-        title_stems = _content_stems(story_title) - _GENERIC_TITLE_STEMS
-        opening_beats = {k for k, hint in enumerate(scene_hints) if _content_stems(hint) & title_stems}
+        opening_beats ={k for k, hint in enumerate(scene_hints) if _content_stems(hint) & title_stems}
         timeline = build_timeline(photos, shot_durations, cards, n_beats=len(scene_hints), opening_beats=opening_beats)
         merged_bg = render_timeline(timeline, shot_durations, card_path, run_id, temp_files)
 

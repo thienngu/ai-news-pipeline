@@ -11,9 +11,12 @@ def collect_photo_pool(
     photo_segments: int,
     run_id: str,
     temp_files: list[str],
+    opening_query: str | None = None,
+    title_stems: set[str] | None = None,
 ) -> list[tuple[str, int | None]]:
     """Ảnh bài gốc trước (chỉ nguồn được phép), thiếu thì bù ảnh stock đã qua Gemini xem; đã lọc ảnh trắng/trùng.
-    Trả về (ảnh, chỉ số VISUAL sinh ra ảnh; None = ảnh bài gốc hoặc query bù) để xếp ảnh đúng nhịp truyện."""
+    Trả về (ảnh, chỉ số VISUAL sinh ra ảnh; None = ảnh bài gốc hoặc query bù) để xếp ảnh đúng nhịp truyện.
+    opening_query: query tìm thêm ảnh cho khung hình đầu (gắn nhãn VISUAL_1); title_stems: để kiểm tra ảnh mở đầu Gemini chọn."""
     photo_pool: list[tuple[str, int | None]] = []
     seen_hashes: list[int] = []
 
@@ -25,6 +28,8 @@ def collect_photo_pool(
     print(f"[INFO] Article images: {len(photo_pool)}")
 
     query_plan = build_stock_queries(scene_hints)
+    if opening_query:
+        query_plan.insert(0, (opening_query, 0))
     print(f"[INFO] Stock queries: {[q for q, _idx in query_plan]}")
 
     need = photo_segments - len(photo_pool)
@@ -54,7 +59,7 @@ def collect_photo_pool(
         candidates += fetch(q, None, 1)
         if sum(1 for _p, v in candidates if v is None) >= 2:
             break
-    kept = drop_unrelated_photos(candidates, scene_hints, story_context)
+    kept = drop_unrelated_photos(candidates, scene_hints, story_context, title_stems)
 
     # Mỗi cảnh 1 ảnh trước, rồi ảnh thứ 2 của các cảnh, cuối cùng ảnh dự phòng -> cắt bớt ở cuối vẫn đủ các cảnh
     first, rest, seen_beats = [], [], set()
