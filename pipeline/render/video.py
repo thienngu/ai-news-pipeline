@@ -328,8 +328,10 @@ def build_short_video_hybrid(
     spoken_script: str = "",
     word_timings: list[tuple[float, float, str]] | None = None,
     key_facts: list[str] | None = None,
-) -> None:
-    """Visual theo từng nhịp chuyện, cắt ~3.8-4.5s/shot, đổi góc rõ khi lặp + phụ đề WordBoundary + BGM nhỏ."""
+    person: str = "",
+) -> list[str]:
+    """Visual theo từng nhịp chuyện, cắt ~3.8-4.5s/shot, đổi góc rõ khi lặp + phụ đề WordBoundary + BGM nhỏ.
+    Trả về các dòng ghi nguồn của ảnh có giấy phép bắt buộc ghi (để thêm vào description)."""
     out_dir = os.path.dirname(out_mp4)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
@@ -361,6 +363,7 @@ def build_short_video_hybrid(
         first_word = next(iter(re.findall(r"[a-z0-9]+", scene_hints[0].lower())), "")
         opening_query = f"{first_word} logo" if first_word[:5] in title_stems else None
         t0 = time.perf_counter()
+        credits: dict[str, str] = {}
         photos = collect_photo_pool(
             article_url,
             scene_hints,
@@ -370,6 +373,8 @@ def build_short_video_hybrid(
             temp_files,
             opening_query=opening_query,
             title_stems=title_stems,
+            person=person,
+            credits=credits,
         )[:photo_segments]
         print(f"[INFO] Collected {len(photos)}/{photo_segments} photos in {time.perf_counter() - t0:.1f}s")
         if not photos:
@@ -434,6 +439,9 @@ def build_short_video_hybrid(
             f"subtitles {'ass' if sub_filter.startswith('ass=') else 'srt'}, "
             f"bgm {'on' if bgm_file else 'off'}, mux in {time.perf_counter() - t0:.1f}s"
         )
+        # Ảnh trong pool có thể lên shot hoặc làm nền card key fact -> ghi nguồn cho mọi ảnh còn trong pool
+        pool_paths = {p for p, _v in photos}
+        return [credit for path, credit in credits.items() if path in pool_paths]
     finally:
         for p in temp_files:
             _safe_remove(p)

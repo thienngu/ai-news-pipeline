@@ -29,6 +29,7 @@ VISUAL_6: <Practical workflow/takeaway scene>
 KEY_FACT_1: <Concrete on-screen fact, max 8 words>
 KEY_FACT_2: <Optional second concrete fact, max 8 words; omit this line if there is none>
 COMMENT: <Pinned comment from the channel, separate from the script: one short question under 20 words asking viewers' opinion or experience about this story; no facts beyond the script, no links, no emojis>
+PERSON: <Full name of the one real person this story is mainly about (a CEO, lawmaker, researcher), spelled exactly as in the article; NONE if the story is about a company or product rather than a person>
 SOURCE: <Source URL>
 """
 
@@ -74,7 +75,7 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
         title = title_match.group(1).strip() if title_match else f"Story {idx}"
 
         script_match = re.search(
-            r"^SCRIPT:[ \t]*\r?\n?(.*?)(?=^\s*(?:HOOK|VISUAL(?:_\d+)?|KEY_FACT(?:_\d+)?|COMMENT|SOURCE|STORY\s+\d+)\b|\Z)",
+            r"^SCRIPT:[ \t]*\r?\n?(.*?)(?=^\s*(?:HOOK|VISUAL(?:_\d+)?|KEY_FACT(?:_\d+)?|COMMENT|PERSON|SOURCE|STORY\s+\d+)\b|\Z)",
             block,
             flags=re.MULTILINE | re.DOTALL,
         )
@@ -107,6 +108,12 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
             if m.group(1).strip()
         ][:2]
         comment_match = re.search(r"^COMMENT:\s*(.+)$", block, flags=re.MULTILINE)
+        person_match = re.search(r"^PERSON:\s*(.+)$", block, flags=re.MULTILINE)
+        person = person_match.group(1).strip().strip(".") if person_match else ""
+        # Chỉ tìm ảnh khi tên có nguyên văn trong bài và đủ họ tên: tên LLM tự viết hoặc 1 chữ dễ ra ảnh người khác
+        article_texts = " ".join(f"{a.get('title', '')} {a.get('summary', '')} {a.get('article_text', '')}" for a in articles)
+        if person.upper() == "NONE" or len(person.split()) < 2 or person.lower() not in article_texts.lower():
+            person = ""
 
         source_match = re.search(r"^SOURCE:\s*(https?://\S+)", block, flags=re.MULTILINE)
         if not source_match:
@@ -124,6 +131,7 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
                     "visuals": visual_list,
                     "key_facts": key_facts,
                     "comment": comment_match.group(1).strip() if comment_match else "",
+                    "person": person,
                     "source_url": source_url,
                 }
             )

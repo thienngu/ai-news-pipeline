@@ -23,7 +23,8 @@ pipeline/
   tts.py                    giọng đọc edge-tts
   subtitles.py              phụ đề ASS/SRT
   layout.py                 quyết định ảnh phủ kín khung hay đặt trên nền mờ
-  images/                   article.py (ảnh bài gốc), stock.py (Unsplash/Pixabay), filters.py, pool.py,
+  images/                   article.py (ảnh bài gốc), stock.py (Unsplash/Pixabay), commons.py (ảnh người thật trong tin
+                            từ Wikimedia Commons, chỉ CC0/public domain/CC BY, ghi nguồn vào description), filters.py, pool.py,
                             relevance.py (Gemini xem ảnh stock, loại ảnh lạc đề / dễ gây hiểu lầm)
   render/                   cards.py (header, card chữ), segment.py (1 shot pan/zoom), video.py (ghép video)
   publish.py                gửi Telegram

@@ -52,7 +52,7 @@ def main() -> None:
                 f"in {time.perf_counter() - t0:.1f}s"
             )
             create_srt_from_script(st["script"], duration, srt_path)
-            build_short_video_hybrid(
+            photo_credits = build_short_video_hybrid(
                 mp3_path=mp3_path,
                 srt_path=srt_path,
                 out_mp4=mp4_path,
@@ -63,11 +63,12 @@ def main() -> None:
                 spoken_script=st["script"],
                 word_timings=word_timings,
                 key_facts=st.get("key_facts"),
+                person=st.get("person", ""),
             )
             # Ghi giọng vào caption Telegram để biết video đăng lên thuộc nhóm thử nghiệm giọng nào
             caption = f"{st['title']}\n{st['source_url']}\nVoice: {voice}"
             send_telegram_video(mp4_path, caption=caption)
-            send_youtube_post_draft(st["title"], st["source_url"], st.get("comment", ""))
+            send_youtube_post_draft(st["title"], st["source_url"], st.get("comment", ""), photo_credits)
             print(f"[INFO] Story {idx}/{len(targets)} done in {time.perf_counter() - t_story:.1f}s")
         finally:
             for p in (mp3_path, srt_path, mp4_path):

@@ -1,4 +1,5 @@
 from pipeline.images.article import fetch_article_images
+from pipeline.images.commons import fetch_person_photo
 from pipeline.images.filters import _accept_photo
 from pipeline.images.relevance import drop_unrelated_photos
 from pipeline.images.stock import build_stock_queries, fetch_pixabay_pool, fetch_unsplash_pool
@@ -13,10 +14,13 @@ def collect_photo_pool(
     temp_files: list[str],
     opening_query: str | None = None,
     title_stems: set[str] | None = None,
+    person: str = "",
+    credits: dict[str, str] | None = None,
 ) -> list[tuple[str, int | None]]:
     """Ảnh bài gốc trước (chỉ nguồn được phép), thiếu thì bù ảnh stock đã qua Gemini xem; đã lọc ảnh trắng/trùng.
     Trả về (ảnh, chỉ số VISUAL sinh ra ảnh; None = ảnh bài gốc hoặc query bù) để xếp ảnh đúng nhịp truyện.
-    opening_query: query tìm thêm ảnh cho khung hình đầu (gắn nhãn VISUAL_1); title_stems: để kiểm tra ảnh mở đầu Gemini chọn."""
+    opening_query: query tìm thêm ảnh cho khung hình đầu (gắn nhãn VISUAL_1); title_stems: để kiểm tra ảnh mở đầu Gemini chọn.
+    person: tên người thật chính của tin để lấy ảnh Wikimedia Commons; credits: nhận {ảnh: dòng ghi nguồn}."""
     photo_pool: list[tuple[str, int | None]] = []
     seen_hashes: list[int] = []
 
@@ -26,6 +30,17 @@ def collect_photo_pool(
         if _accept_photo(p, seen_hashes):
             photo_pool.append((p, None))
     print(f"[INFO] Article images: {len(photo_pool)}")
+
+    # Ảnh người thật đã khớp họ tên nên không cần Gemini xem; gắn nhãn VISUAL_3 để hiện sau 2 shot đầu
+    # (2 shot đầu có card tiêu đề ở phần trên khung, hay che mặt người trong ảnh dọc)
+    if person and len(photo_pool) < photo_segments:
+        found = fetch_person_photo(person, run_id)
+        if found:
+            temp_files.append(found[0])
+            if _accept_photo(found[0], seen_hashes):
+                photo_pool.append((found[0], min(2, len(scene_hints) - 1)))
+                if credits is not None:
+                    credits[found[0]] = found[1]
 
     query_plan = build_stock_queries(scene_hints)
     if opening_query:
