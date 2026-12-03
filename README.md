@@ -12,9 +12,11 @@ topics/
   ai_news.py                mọi thứ riêng của chủ đề tin AI
 pipeline/
   main.py                   luồng chính
+  check_news.py             chỉ lấy tin rồi gửi danh sách lên Telegram, không gọi Gemini
+                            (workflow check-news.yml: xem có tin mới không trước khi chạy daily.yml)
   config.py                 secrets/env, thông số khung hình
   sources.py                lấy tin RSS (+ chữ thân bài gửi kèm cho LLM)
-  article_text.py           lấy chữ thân bài để LLM viết đúng nội dung bài, không chỉ dựa vào tóm tắt RSS
+  article_text.py           lấy chữ thân bài để LLM viết đúng nội dung bài, không chỉ dựa vào tóm tắt RSS 
   llm.py                    gọi Gemini
   script_format.py          ghép prompt + parse output (STORY/TITLE/SCRIPT/VISUAL/KEY_FACT/SOURCE)
   fact_check.py             LLM đọc lại từng story so với bài gốc, sửa chỗ nói sai/nói quá

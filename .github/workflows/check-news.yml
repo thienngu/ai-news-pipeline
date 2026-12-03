@@ -1,0 +1,30 @@
+name: Check News
+
+on:
+  # Chỉ lấy tin rồi gửi danh sách lên Telegram (không gọi Gemini, không tốn quota); có tin mới mới chạy workflow làm video
+  workflow_dispatch:
+
+jobs:
+  check-news:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        timeout-minutes: 5
+        # pillow cần vì pipeline.article_text import pipeline.images.article
+        run: pip install --upgrade pip && pip install feedparser requests pillow
+
+      - name: Check news
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PYTHONUNBUFFERED: "1"
+        run: python -m pipeline.check_news
