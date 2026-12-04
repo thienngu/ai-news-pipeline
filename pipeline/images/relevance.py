@@ -14,6 +14,7 @@ DROP a photo only when it is clearly wrong for this story:
 - It is about something else entirely (a pregnancy test for "SAT test results", an icy branch for "a footnote in a PhD thesis").
 - It could embarrass or upset viewers next to this story: medical, sexual, weapons, violence, death, or protests and politics the story does not mention.
 - Its main subject is a specific brand, app screen, product, building, landmark or famous person the story does not mention (a Microsoft Teams window, an Alipay payment code, a soda can label, the Eiffel Tower), so viewers would think they are involved. Small logos on everyday laptops and phones, like the Apple logo, are fine.
+- It shows national flags, a parliament or legislative chamber, a government building or other national symbols of a different country than the one in the story (the Canadian or Australian Senate chamber for a US Senate hearing), because viewers would take it for the real place.
 - It shows a readable screen of an app or website that is not the story's product, even one you do not recognize (an eSIM shop, a photo editor, a news widget), when the story is about a specific app or service, because viewers would take that screen for the story's app.
 - It shows a table, chart or dashboard of real figures the story does not report (COVID case counts, stock prices, election results), so viewers would read them as this story's data.
 - It is mostly text, a word collage or an abstract pattern with no clear subject.
