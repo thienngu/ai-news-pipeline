@@ -1,5 +1,5 @@
 from pipeline.images.article import fetch_article_images
-from pipeline.images.commons import fetch_person_photo
+from pipeline.images.commons import fetch_person_photos
 from pipeline.images.filters import _accept_photo
 from pipeline.images.relevance import drop_unrelated_photos
 from pipeline.images.stock import build_stock_queries, fetch_pixabay_pool, fetch_unsplash_pool
@@ -31,16 +31,20 @@ def collect_photo_pool(
             photo_pool.append((p, None))
     print(f"[INFO] Article images: {len(photo_pool)}")
 
-    # Ảnh người thật đã khớp họ tên nên không cần Gemini xem; gắn nhãn VISUAL_3 để hiện sau 2 shot đầu
-    # (2 shot đầu có card tiêu đề ở phần trên khung, hay che mặt người trong ảnh dọc)
+    # Ảnh người thật đã khớp họ tên nên không cần Gemini xem. Lấy tới 3 ảnh khác nhau, rải từ VISUAL_3 tới cảnh cuối
+    # để bớt ảnh stock: tin về người thật hay lọt ảnh stock chân dung người khác, màn hình app khác.
+    # Không lên 2 shot đầu (2 shot đầu có card tiêu đề ở phần trên khung, hay che mặt người trong ảnh dọc)
     if person and len(photo_pool) < photo_segments:
-        found = fetch_person_photo(person, run_id)
-        if found:
-            temp_files.append(found[0])
-            if _accept_photo(found[0], seen_hashes):
-                photo_pool.append((found[0], min(2, len(scene_hints) - 1)))
+        found = fetch_person_photos(person, run_id, count=min(3, photo_segments - len(photo_pool)))
+        last_beat = len(scene_hints) - 1
+        first_beat = min(2, last_beat)
+        for k, (path, credit) in enumerate(found):
+            temp_files.append(path)
+            if _accept_photo(path, seen_hashes):
+                beat = first_beat + round(k * (last_beat - first_beat) / max(len(found) - 1, 1))
+                photo_pool.append((path, beat))
                 if credits is not None:
-                    credits[found[0]] = found[1]
+                    credits[path] = credit
 
     query_plan = build_stock_queries(scene_hints)
     if opening_query:
