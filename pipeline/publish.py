@@ -4,7 +4,8 @@ import time
 
 import requests
 
-from pipeline.config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+from pipeline.config import FRAME_H, FRAME_W, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+from pipeline.utils import get_audio_duration
 from topics import topic
 
 
@@ -74,12 +75,20 @@ def send_telegram_video(video_path: str, caption: str = "") -> None:
     t0 = time.perf_counter()
     with open(video_path, "rb") as vf:
         files = {"video": (os.path.basename(video_path), vf, "video/mp4")}
+        # Thiếu kích thước thì Telegram từng dựng khung xem gần vuông, ép video dọc thấp xuống (file vẫn đúng 9:16)
         data = {
             "chat_id": TELEGRAM_CHAT_ID,
             "caption": caption[:1024],
             "supports_streaming": "true",
+            "width": FRAME_W,
+            "height": FRAME_H,
+            "duration": round(get_audio_duration(video_path)),
         }
         resp = requests.post(url, data=data, files=files, timeout=180)
         resp.raise_for_status()
     size_mb = os.path.getsize(video_path) / (1024 * 1024)
-    print(f"[INFO] Telegram: sent video {os.path.basename(video_path)} ({size_mb:.1f} MB) in {time.perf_counter() - t0:.1f}s")
+    video = (resp.json().get("result") or {}).get("video") or {}
+    print(
+        f"[INFO] Telegram: sent video {os.path.basename(video_path)} ({size_mb:.1f} MB) in {time.perf_counter() - t0:.1f}s, "
+        f"Telegram sees {video.get('width')}x{video.get('height')} {video.get('duration')}s"
+    )
