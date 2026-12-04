@@ -76,7 +76,8 @@ TTS_REPLACEMENTS = {
     r"\bGenAI\b": "Gen A I",
     r"\bUI/UX\b": "U I and U X",
     r"\bUS/EU\b": "U S and E U",
-    r"\bCEO\b": "C E O",
+    # Gạch nối thay dấu cách: giọng đọc liền "C-E-O", viết "C E O" thì giọng Andrew ngắt từng chữ
+    r"\bCEO\b": "C-E-O",
     r"\bGPU\b": "G P U",
     r"\bGPUs\b": "G P U s",
     r"\bAPI\b": "A P I",
