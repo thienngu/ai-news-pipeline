@@ -30,13 +30,12 @@ def parse_published_dt(entry):
     return None
 
 
-def fetch_articles(hours: int = 24, max_items: int = 12, skip_keywords: list[str] | None = None) -> list[dict]:
+def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
     now = datetime.datetime.now(datetime.timezone.utc)
     cutoff = now - datetime.timedelta(hours=hours)
 
     recent_items = []
     fallback_items = []
-    skipped = set()
 
     for source_name, url in topic.RSS_FEEDS:
         try:
@@ -50,10 +49,6 @@ def fetch_articles(hours: int = 24, max_items: int = 12, skip_keywords: list[str
                 link = (entry.get("link") or "").strip()
                 summary = clean_html(entry.get("summary") or entry.get("description") or "")[:400]
                 if not title or not link:
-                    continue
-                # Bỏ trước khi cắt max_items để bài khác vào thay chỗ
-                if any(k in title.lower() for k in skip_keywords or []):
-                    skipped.add(title)
                     continue
 
                 pub_dt = parse_published_dt(entry)
@@ -81,8 +76,6 @@ def fetch_articles(hours: int = 24, max_items: int = 12, skip_keywords: list[str
         if len(unique_items) >= max_items:
             break
 
-    if skipped:
-        print(f"[INFO] Skipped {len(skipped)} article(s) matching {skip_keywords}: {sorted(skipped)}")
     if not recent_items:
         print(f"[WARN] No article in the last {hours}h, using latest entries instead")
     print(f"[INFO] Articles: {len(unique_items)} selected ({len(recent_items)} from the last {hours}h)")
