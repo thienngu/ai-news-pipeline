@@ -55,7 +55,6 @@ pipeline/
 | `TOPIC` | Tên file chủ đề trong `topics/`, mặc định `ai_news` |
 | `RENDER_ALL_STORIES` | `true` để render tất cả story, mặc định chỉ story đầu |
 | `STORY_COUNT` | Số tin Gemini chọn mỗi lần chạy, mặc định `3` (workflow cho chọn 3/4/5) |
-| `SKIP_KEYWORDS` | Từ khóa cách nhau dấu phẩy: bỏ bài có tiêu đề chứa từ đó (tin đã làm video), vd `Instagram,Dots,Gemini 4` |
 | `TMP_DIR` | Thư mục file tạm, mặc định `/tmp` (đặt khi chạy thử trên máy không có `/tmp`) |
 
 Cần `ffmpeg` / `ffprobe` trong PATH và các package: `feedparser requests edge-tts pillow`.
