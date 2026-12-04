@@ -66,6 +66,9 @@ def fetch_unsplash_pool(
     for item in results:
         if len(out) >= need_count:
             break
+        photo_id = str(item.get("id") or "")
+        if f"unsplash:{photo_id}" in topic.BLOCKED_STOCK_PHOTOS:
+            continue
         desc = " ".join(
             str(x or "")
             for x in [
@@ -85,7 +88,8 @@ def fetch_unsplash_pool(
             img_url = urls.get("regular") or urls.get("full")
         if not img_url or _is_suspect_image_url(img_url, story_context=story_context):
             continue
-        out_path = f"{TMP_DIR}/unsp_{rid}_{uuid.uuid4().hex[:8]}.jpg"
+        # Mã ảnh trong tên file (hiện trong log) để review thấy ảnh sai thì thêm vào BLOCKED_STOCK_PHOTOS
+        out_path = f"{TMP_DIR}/unsp_{rid}_{photo_id or uuid.uuid4().hex[:8]}.jpg"
         try:
             r = requests.get(img_url, timeout=15)
             r.raise_for_status()
@@ -132,13 +136,16 @@ def fetch_pixabay_pool(
             break
         if str(hit.get("type", "photo")).lower() != "photo":
             continue
+        photo_id = str(hit.get("id") or "")
+        if f"pixabay:{photo_id}" in topic.BLOCKED_STOCK_PHOTOS:
+            continue
         tags = str(hit.get("tags") or "")
         img_url = hit.get("largeImageURL") or hit.get("webformatURL")
         if _has_bad_visual_tag(tags) or _is_suspect_image_url(f"{tags} {img_url}", story_context=story_context):
             continue
         if not img_url:
             continue
-        out_path = f"{TMP_DIR}/pix_{rid}_{uuid.uuid4().hex[:8]}.jpg"
+        out_path = f"{TMP_DIR}/pix_{rid}_{photo_id or uuid.uuid4().hex[:8]}.jpg"
         try:
             r = requests.get(img_url, timeout=15)
             r.raise_for_status()

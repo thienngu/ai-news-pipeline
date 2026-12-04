@@ -152,3 +152,8 @@ ENTITY_BRAND_CONFLICTS: dict[str, tuple[str, ...]] = {
     "gemini": ("chatgpt", "chat.openai.com", "claude", "anthropic"),
     "midjourney": ("chatgpt", "chat.openai.com", "claude", "anthropic"),
 }
+
+
+# Ảnh stock đã lọt vào video dù sai: chặn bằng code vì Gemini kiểm tra ảnh lúc bắt lúc không.
+# Mã ảnh lấy từ tên file trong log (unsp_<pid>_<8 ký tự>_<mã>.jpg / pix_<pid>_<8 ký tự>_<mã>.jpg), ghi "unsplash:<mã>" / "pixabay:<mã>"
+BLOCKED_STOCK_PHOTOS: set[str] = set()

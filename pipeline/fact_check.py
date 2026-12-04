@@ -74,7 +74,7 @@ def review_story(story: dict, articles: list[dict]) -> dict:
         comment=story.get("comment", ""),
     )
     try:
-        reply = generate_text(prompt)
+        reply = generate_text(prompt, temperature=0)
     except Exception as exc:
         print(f"[WARN] Fact-check failed for {story['title']!r} ({type(exc).__name__}); keeping the draft")
         return {**story, "fact_check": "FAILED (kept draft)"}

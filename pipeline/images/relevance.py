@@ -16,6 +16,8 @@ DROP a photo only when it is clearly wrong for this story:
 - Its main subject is a specific brand, app screen, product, building, landmark or famous person the story does not mention (a Microsoft Teams window, an Alipay payment code, a soda can label, the Eiffel Tower), so viewers would think they are involved. Small logos on everyday laptops and phones, like the Apple logo, are fine.
 - Its main subject is the face of a real person (an official portrait of a politician, a person speaking at a podium or microphone) when the story is about named people such as lawmakers, executives or officials, unless you can clearly tell it is one of the people the story names, because viewers would take that person for someone in the story (Jimmy Carter's portrait for a story about Senator John Kennedy).
 - It shows national flags, a parliament or legislative chamber, a government building or other national symbols of a different country than the one in the story (the Canadian or Australian Senate chamber for a US Senate hearing), because viewers would take it for the real place.
+- It shows a government building other than the one the story is about, even in the same country (a red-stone state capitol dome for a story about the US Congress, whose Capitol in Washington is white), because viewers would take it for the real place.
+- It shows readable text in a language other than English (a typed page in Turkish, a Chinese sign), unless the story is about that country or language, because viewers would take it for a document or place in the story.
 - It shows a readable screen of an app or website that is not the story's product, even one you do not recognize (an eSIM shop, a photo editor, a news widget), when the story is about a specific app or service, because viewers would take that screen for the story's app.
 - It shows a table, chart or dashboard of real figures the story does not report (COVID case counts, stock prices, election results), so viewers would read them as this story's data.
 - It is mostly text, a word collage or an abstract pattern with no clear subject.
@@ -69,6 +71,7 @@ def drop_unrelated_photos(
         reply = generate_text(
             PHOTO_CHECK_PROMPT.format(story=story_context, scenes=scenes),
             images=[_thumbnail_jpeg(p) for p, _v in photos],
+            temperature=0,
         )
     except Exception as exc:
         print(f"[WARN] Photo check failed ({type(exc).__name__}: {exc}); keeping all {len(photos)} photos")

@@ -38,8 +38,11 @@ def _api_error_info(resp: requests.Response) -> tuple[str, float | None, bool]:
     return message, float(m.group(1)) if m else None, any("PerDay" in q for q in quota_ids)
 
 
-def generate_text(prompt: str, max_retries: int = LLM_MAX_RETRIES, images: list[bytes] | None = None) -> str:
+def generate_text(
+    prompt: str, max_retries: int = LLM_MAX_RETRIES, images: list[bytes] | None = None, temperature: float = 0.55
+) -> str:
     """Gọi Gemini, trả về text thô; images = ảnh JPEG gửi kèm, đánh nhãn "Image 1", "Image 2"... theo thứ tự.
+    temperature: 0 cho việc chấm đúng/sai (kiểm tra ảnh, fact-check) để cùng input cho cùng kết quả giữa các lần chạy.
     Đổi sang AI khác: viết lại hàm này, giữ nguyên input/output."""
     if not GEMINI_API_KEY:
         raise ValueError("Missing GEMINI_API_KEY environment variable.")
@@ -54,7 +57,7 @@ def generate_text(prompt: str, max_retries: int = LLM_MAX_RETRIES, images: list[
         # Phần "suy nghĩ" của Gemini 2.5 bị tính chung vào giới hạn output: không giới hạn thì có lúc nó
         # tiêu gần hết token và script bị cắt giữa chừng. 3 story chỉ cần ~1500 token chữ.
         "generationConfig": {
-            "temperature": 0.55,
+            "temperature": temperature,
             "maxOutputTokens": 8192,
             "thinkingConfig": {"thinkingBudget": 1024},
         },
