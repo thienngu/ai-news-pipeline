@@ -22,6 +22,8 @@ TTS_VOICE = _pick_voice(os.environ.get("TTS_VOICE", ""), datetime.datetime.now(d
 TTS_RATE = os.environ.get("TTS_RATE", "+5%").strip()
 TTS_PITCH = os.environ.get("TTS_PITCH", "+0Hz").strip()
 RENDER_ALL_STORIES = os.environ.get("RENDER_ALL_STORIES", "false").strip().lower() == "true"
+# Số tin Gemini chọn mỗi lần chạy; mỗi tin thêm 2 lượt gọi Gemini (fact-check + kiểm tra ảnh)
+STORY_COUNT = int(os.environ.get("STORY_COUNT", "").strip() or 3)
 # Thư mục file tạm: mặc định /tmp (GitHub Actions); đặt env TMP_DIR để chạy thử ở máy khác
 TMP_DIR = os.environ.get("TMP_DIR", "/tmp").strip().rstrip("/") or "/tmp"
 

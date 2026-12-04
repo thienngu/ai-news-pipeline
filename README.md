@@ -52,7 +52,8 @@ pipeline/
 | `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Bắt buộc |
 | `UNSPLASH_ACCESS_KEY`, `PIXABAY_API_KEY` | Ảnh stock (thiếu cả hai thì video chỉ còn ảnh bài gốc / nền gradient) |
 | `TOPIC` | Tên file chủ đề trong `topics/`, mặc định `ai_news` |
-| `RENDER_ALL_STORIES` | `true` để render cả 3 story, mặc định chỉ story đầu |
+| `RENDER_ALL_STORIES` | `true` để render tất cả story, mặc định chỉ story đầu |
+| `STORY_COUNT` | Số tin Gemini chọn mỗi lần chạy, mặc định `3` (workflow cho chọn 3/4/5) |
 | `TMP_DIR` | Thư mục file tạm, mặc định `/tmp` (đặt khi chạy thử trên máy không có `/tmp`) |
 
 Cần `ffmpeg` / `ffprobe` trong PATH và các package: `feedparser requests edge-tts pillow`.

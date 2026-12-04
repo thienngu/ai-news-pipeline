@@ -1,6 +1,7 @@
 import json
 import re
 
+from pipeline.config import STORY_COUNT
 from topics import topic
 
 
@@ -10,7 +11,7 @@ HOOK_MAX_WORDS = 10
 SCRIPT_FORMAT_RULES = """
 STRICT FORMATTING RULES:
 - No intro or outro text. No Markdown symbols (*, **, #, ---, `). Plain text only.
-- Use this exact template for STORY 1, STORY 2, and STORY 3:
+- Use this exact template for each of the {story_count} stories, numbered STORY 1 to STORY {story_count}:
 
 STORY 1
 TITLE: <Under 55 characters, clear and non-clickbait>
@@ -37,7 +38,10 @@ SOURCE: <Source URL>
 def build_script_prompt(articles: list[dict]) -> str:
     """Prompt = phần riêng của chủ đề (topics/*.SCRIPT_BRIEF) + format cố định + danh sách bài."""
     articles_payload = json.dumps(articles, ensure_ascii=False, indent=2)
-    return f"{topic.SCRIPT_BRIEF.strip()}\n\n{SCRIPT_FORMAT_RULES.strip()}\n\nArticles:\n{articles_payload}"
+    prompt = f"{topic.SCRIPT_BRIEF.strip()}\n\n{SCRIPT_FORMAT_RULES.strip()}"
+    # Dùng replace thay vì format vì brief có thể chứa dấu ngoặc nhọn; quá nửa số tin là tin cho người dùng phổ thông (3 -> 2)
+    prompt = prompt.replace("{story_count}", str(STORY_COUNT)).replace("{everyday_count}", str(STORY_COUNT // 2 + 1))
+    return f"{prompt}\n\nArticles:\n{articles_payload}"
 
 
 def clean_telegram_text(text: str) -> str:

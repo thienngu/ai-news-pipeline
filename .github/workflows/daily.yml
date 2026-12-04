@@ -5,9 +5,14 @@ on:
   workflow_dispatch:
     inputs:
       all_stories:
-        description: "Ra video cho cả 3 story (bỏ chọn để chỉ ra story đầu khi chạy thử, đỡ tốn quota Gemini)"
+        description: "Ra video cho tất cả story (bỏ chọn để chỉ ra story đầu khi chạy thử, đỡ tốn quota Gemini)"
         type: boolean
         default: true
+      story_count:
+        description: "Số tin chọn ra (mỗi tin thêm 2 lượt gọi Gemini: fact-check + kiểm tra ảnh)"
+        type: choice
+        options: ["3", "4", "5"]
+        default: "3"
 
 jobs:
   run-bot:
@@ -40,8 +45,9 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           TTS_VOICE: ${{ secrets.TTS_VOICE }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
-          # Mặc định ra video cho cả 3 story để chọn cái tốt nhất mà đăng
+          # Mặc định ra video cho tất cả story để chọn cái tốt nhất mà đăng
           RENDER_ALL_STORIES: ${{ inputs.all_stories }}
+          STORY_COUNT: ${{ inputs.story_count }}
           # In log ngay từng dòng (mặc định Python gom lại in một lượt, nhìn như bot bị treo)
           PYTHONUNBUFFERED: "1"
         run: python bot.py
