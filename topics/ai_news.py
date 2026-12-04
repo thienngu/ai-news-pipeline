@@ -156,4 +156,6 @@ ENTITY_BRAND_CONFLICTS: dict[str, tuple[str, ...]] = {
 
 # Ảnh stock đã lọt vào video dù sai: chặn bằng code vì Gemini kiểm tra ảnh lúc bắt lúc không.
 # Mã ảnh lấy từ tên file trong log (unsp_<pid>_<8 ký tự>_<mã>.jpg / pix_<pid>_<8 ký tự>_<mã>.jpg), ghi "unsplash:<mã>" / "pixabay:<mã>"
-BLOCKED_STOCK_PHOTOS: set[str] = set()
+BLOCKED_STOCK_PHOTOS: set[str] = {
+    "unsplash:CAcYkGIcXB4",  # trang đánh máy khẩu hiệu tiếng Thổ Nhĩ Kỳ, lọt 2 lần với query "document ..."
+}
