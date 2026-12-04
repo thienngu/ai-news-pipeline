@@ -158,4 +158,5 @@ ENTITY_BRAND_CONFLICTS: dict[str, tuple[str, ...]] = {
 # Mã ảnh lấy từ tên file trong log (unsp_<pid>_<8 ký tự>_<mã>.jpg / pix_<pid>_<8 ký tự>_<mã>.jpg), ghi "unsplash:<mã>" / "pixabay:<mã>"
 BLOCKED_STOCK_PHOTOS: set[str] = {
     "unsplash:CAcYkGIcXB4",  # trang đánh máy khẩu hiệu tiếng Thổ Nhĩ Kỳ, lọt 2 lần với query "document ..."
+    "unsplash:Bc_y35IwUHw",  # tờ báo Ý tít "Effetto Covid 19", lọt với query "person reading political news coverage"
 }
