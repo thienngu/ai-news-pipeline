@@ -159,4 +159,7 @@ ENTITY_BRAND_CONFLICTS: dict[str, tuple[str, ...]] = {
 BLOCKED_STOCK_PHOTOS: set[str] = {
     "unsplash:CAcYkGIcXB4",  # trang đánh máy khẩu hiệu tiếng Thổ Nhĩ Kỳ, lọt 2 lần với query "document ..."
     "unsplash:Bc_y35IwUHw",  # tờ báo Ý tít "Effetto Covid 19", lọt với query "person reading political news coverage"
+    "pixabay:103577",  # laptop Samsung mở đầu tin Nvidia, query "advanced computer chips laboratory desk"
+    "unsplash:AzsQPbAfOJs",  # điện thoại hiện bài báo tiếng Pháp, query "smartphone displaying tech news headline"
+    "unsplash:mp11_hrQXf8",  # màn hình sàn crypto Binance, query "financial stock chart office monitor"
 }
