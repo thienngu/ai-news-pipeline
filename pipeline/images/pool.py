@@ -59,7 +59,9 @@ def collect_photo_pool(
         # Query logo giống nhau ở mọi tin cùng hãng -> chọn ngẫu nhiên trong kết quả để mỗi video mở bằng ảnh khác
         shuffle = q == opening_query
         hits = fetch_unsplash_pool(q, need_count=count, story_context=story_context, run_id=run_id, shuffle=shuffle)
-        if not hits:
+        # Pixabay tìm "nvidia logo" toàn ra ảnh khác (logo Porsche, cốc bia, điện thoại trên bãi biển) nên ảnh khung hình đầu
+        # (VISUAL_1) chỉ lấy từ Unsplash; không có thì shot đầu dùng ảnh của cảnh kế tiếp
+        if not hits and visual_idx != 0:
             hits = fetch_pixabay_pool(q, need_count=count, story_context=story_context, run_id=run_id, shuffle=shuffle)
         accepted = []
         for p, _kind in hits:

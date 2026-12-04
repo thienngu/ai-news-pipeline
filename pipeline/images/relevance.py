@@ -80,9 +80,12 @@ def drop_unrelated_photos(
             r"^[^\w\n]*(?:image[ \t]*)?(\d+)[^\w\n]+(KEEP|DROP)\b[^\w\n]*(.*)$", reply, flags=re.MULTILINE | re.IGNORECASE
         )
     }
+    # Ảnh Gemini bỏ sót là ảnh chưa được xem nên loại (video từng mở bằng logo Porsche ở lần có 1 ảnh không có nhận xét);
+    # không đọc được dòng nào thì giữ hết như khi gọi lỗi để vẫn ra video
+    default = ("DROP", "no verdict") if verdicts else ("KEEP", "")
     kept, dropped = [], []
     for i, (p, v) in enumerate(photos, start=1):
-        verdict, reason = verdicts.get(i, ("KEEP", ""))
+        verdict, reason = verdicts.get(i, default)
         if verdict == "DROP":
             tag = "" if v is None else f"[V{v + 1}]"
             dropped.append(f"{os.path.basename(p)}{tag}: {reason or 'no reason given'}")
@@ -91,7 +94,7 @@ def drop_unrelated_photos(
     missing = sum(1 for i in range(1, len(photos) + 1) if i not in verdicts)
     print(
         f"[INFO] Photo check: kept {len(kept)}/{len(photos)} stock photos in {time.perf_counter() - t0:.1f}s"
-        + (f" ({missing} without a verdict, kept)" if missing else "")
+        + (f" ({missing} without a verdict, {'dropped' if verdicts else 'kept'})" if missing else "")
     )
     for line in dropped:
         print(f"[INFO]   - dropped {line}")
@@ -100,7 +103,7 @@ def drop_unrelated_photos(
     # nhưng chỉ chọn thôi thì vẫn có lúc chọn đúng ảnh đó, nên bắt nó nói thấy logo/tên gì rồi đối chiếu với tiêu đề
     opening = re.search(r"^[^\w\n]*OPENING[^\w\n]*(\d+)[^\w\n]*(.*)$", reply, flags=re.MULTILINE | re.IGNORECASE)
     pick = int(opening.group(1)) if opening else 0
-    if 1 <= pick <= len(photos) and verdicts.get(pick, ("KEEP", ""))[0] == "KEEP":
+    if 1 <= pick <= len(photos) and verdicts.get(pick, default)[0] == "KEEP":
         path, v = photos[pick - 1]
         name = f"{os.path.basename(path)}{'' if v is None else f'[V{v + 1}]'}"
         evidence = opening.group(2).strip()
