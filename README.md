@@ -38,6 +38,7 @@ pipeline/
 | Đổi / thêm nguồn RSS | `RSS_FEEDS` trong file topic |
 | Nguồn không phải RSS (API...) | Thêm hàm trong `pipeline/sources.py`, gọi trong `pipeline/main.py` |
 | Đổi giọng văn, cách chọn tin | `SCRIPT_BRIEF` trong file topic |
+| Thêm / sửa cảnh ảnh stock | `SCENE_CATALOG` (tên cảnh -> query ảnh cố định) trong file topic; ảnh xấu đã gặp thì thêm mã vào `BLOCKED_STOCK_PHOTOS` |
 | Nguồn được lấy ảnh bài gốc | `ARTICLE_IMAGE_DOMAINS` trong file topic (chỉ nguồn tự làm ảnh, tránh ảnh agency có bản quyền) |
 | Đổi AI viết script | `generate_text()` trong `pipeline/llm.py` (input prompt + ảnh JPEG tùy chọn, output text) |
 | Đổi format output của AI | `SCRIPT_FORMAT_RULES` và `extract_stories_info()` trong `pipeline/script_format.py` (sửa cả hai) |

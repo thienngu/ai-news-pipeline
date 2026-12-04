@@ -34,7 +34,7 @@ CORE WRITING RULES:
 2. Body: Tell it in this order: the problem, the reaction or pushback, what changed, what it means for the viewer. Keep the payoff (the reversal, answer or result) for the second half; do not give it away in the first two sentences. Say each fact once: never repeat the same number, name or point in two sentences. Use plain spoken American English with natural contractions.
 3. Ending: If the article gives viewers something they can actually do, close with ONE concrete action phrased as a direct instruction (e.g., when to test/switch models, which setting to change, what to check before shipping). If it does not, close with one concrete takeaway the article supports, not a prediction and not an invented task. Do NOT end with a question or grand sweeping clichés.
 Spoken rhythm (the script is read by a text-to-speech voice that cannot add emphasis by itself): most sentences 6-14 words, never more than 20. Create emphasis with short punchy lines, contrasts and an occasional question break ("And the only way out?"), not with adjectives or hype. Use periods, question marks and dashes for pauses; no semicolons, parentheses or lists. Prefer everyday words over corporate jargon (say "separate", not "decouple"; "use", not "leverage").
-4. Pacing & visuals: Write the SCRIPT (everything after the HOOK) in 70-90 words, with no emojis, symbols, or parentheses. If the article supports fewer facts, write a shorter script rather than adding anything the article does not state. Provide 6 distinct real-world photography/scene cues (VISUAL_1 to VISUAL_6), one per beat of the story arc (hook, incident, key detail, response, impact, practical takeaway). Each cue is a concrete, photographable scene of 4-8 words that starts with its main subject (person, device, object or place) and stays about this story. VISUAL_1 is the opening frame viewers see before deciding to keep watching: it must show the story's main company, product or device the way it appears in everyday photos (e.g., "Google search page on smartphone screen", "ChatGPT app open on phone"; for a small company, the kind of product or device it makes), not people, a crowd or a room. Every cue must be a photo that plausibly exists on stock sites like Unsplash or Pixabay: everyday people, places, objects and devices. A big brand may appear only the way it does in everyday photos (Google homepage on a laptop, Android phone in hand); never ask for a specific article, blog post, announcement, document, small-company or law-firm logo, or exact app/settings screen, because stock sites do not have them (write "Person reading tech news on laptop", not "Google blog post announcing the change"). Avoid generic filler like a random developer desk unless the story is about developers.
+4. Pacing & visuals: Write the SCRIPT (everything after the HOOK) in 70-90 words, with no emojis, symbols, or parentheses. If the article supports fewer facts, write a shorter script rather than adding anything the article does not state. Provide 6 visual cues (VISUAL_1 to VISUAL_6), one per beat of the story arc (hook, incident, key detail, response, impact, practical takeaway). VISUAL_1 is the opening frame viewers see before deciding to keep watching: a concrete, photographable scene of 4-8 words that starts with the story's main company, product or device the way it appears in everyday photos (e.g., "Google search page on smartphone screen", "ChatGPT app open on phone"; for a small company, the kind of product or device it makes), not people, a crowd or a room; never a specific article, document, small-company logo or exact app screen, because stock sites do not have them. VISUAL_2 to VISUAL_6 must each be exactly one scene name from this list, the one that best fits that beat (repeat a name only when nothing else fits): {scene_names}. Never write your own scene for VISUAL_2 to VISUAL_6: free-form scenes pulled wrong stock photos (foreign-language pages, crypto trading screens, other companies' devices).
 5. On-screen key facts: Provide 1-2 KEY_FACT lines (never more than 2). Each is a short text card of max 8 words stating one concrete fact that the articles actually report, and it must contain a number, a named company/product/person, or a specific action. Vague lines such as "Followed criticism and investigation" are not allowed; if the articles support only one concrete fact, output only KEY_FACT_1. No hype, no questions, no emojis, and do not repeat the title.
 6. Accuracy: Every claim in TITLE, SCRIPT and KEY_FACT must be stated in that article's article_text (use summary only when article_text is empty). Do not add numbers, dates, quotes, motives or background the article does not state; if a detail is unclear, leave it out. Prefer stories whose article_text is not empty.
 7. Keep the article's certainty: if it says "may have", "reportedly", "allegedly", "could", or that someone "says" or "claims" something, keep that hedge and name who said it ("the College Board says the attacker may have used AI tools"). Never turn a possibility, allegation or company claim into a plain fact.
@@ -46,11 +46,11 @@ HOOK: AI code reviewers might be refusing your perfectly safe code.
 SCRIPT:
 This week, devs reported false refusals on routine security and login snippets. Not malware. Just everyday auth code. Some teams say reviews stalled for hours, right before a release. Others switched tools mid-sprint. The vendor says it's retuning its safety classifiers, but it hasn't shared a date. The goal? Fewer false blocks, with the same protection against real abuse. Until that lands, split the prompt around the sensitive snippet. Or run the check locally before you ship.
 VISUAL_1: Laptop showing AI code review refusal message
-VISUAL_2: Security code review open on dual monitors
-VISUAL_3: Login authentication code highlighted in editor
-VISUAL_4: Engineers discussing classifier results in meeting room
-VISUAL_5: Warning dialog blocking request on computer screen
-VISUAL_6: Developer running local tests in terminal
+VISUAL_2: code_screen
+VISUAL_3: padlock_security
+VISUAL_4: office_team
+VISUAL_5: laptop_desk
+VISUAL_6: typing_keyboard
 KEY_FACT_1: False refusals hit security and auth snippets
 KEY_FACT_2: Vendor is retuning its safety classifiers
 SOURCE: https://example.com/post
@@ -87,6 +87,31 @@ TTS_REPLACEMENTS = {
     r"\bAGs\b": "attorneys general",
     r"\bAG\b": "attorney general",
 }
+
+
+# Danh mục cảnh cho VISUAL_2..VISUAL_6: Gemini chỉ được chọn tên cảnh, mỗi cảnh có query ảnh stock cố định.
+# Cảnh do Gemini tự viết từng kéo về ảnh sai (trang báo tiếng Thổ/Ý/Pháp, màn hình sàn crypto, laptop Samsung cho tin
+# Nvidia) nên không có cảnh tin tức trên điện thoại, biểu đồ chứng khoán, giấy tờ, phòng điều trần.
+# Query tối đa 5 từ có nghĩa, tránh từ trong QUERY_STOP_WORDS (pipeline/images/stock.py) và BAD_VISUAL_TAGS
+SCENE_CATALOG = {
+    "phone_in_hand": "hands holding smartphone",
+    "laptop_desk": "laptop office desk",
+    "typing_keyboard": "hands typing laptop keyboard",
+    "code_screen": "programming code computer screen",
+    "video_call": "video call laptop",
+    "office_team": "office team working laptops",
+    "student_laptop": "student studying laptop",
+    "circuit_board": "circuit board macro",
+    "computer_chip": "computer processor chip",
+    "data_center": "server rack data center",
+    "padlock_security": "cybersecurity padlock laptop",
+    "dollar_bills": "dollar bills money",
+    "us_capitol": "capitol washington dome",
+    "supreme_court": "supreme court washington",
+    "judge_gavel": "judge gavel courtroom",
+}
+# Cảnh thay cho tên Gemini viết sai / ngoài danh mục (giữ đúng vị trí nhịp truyện)
+DEFAULT_SCENE = "laptop_desk"
 
 
 # Query ảnh stock dùng bù khi thiếu ảnh (sau các query lấy từ VISUAL của script); ảnh bù hiện ở mọi tin nên chọn

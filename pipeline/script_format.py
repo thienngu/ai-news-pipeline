@@ -22,11 +22,11 @@ SCRIPT:
 <Rest of the spoken script ready for TTS, continuing right after the hook (do not repeat the hook)>
 
 VISUAL_1: <Hook scene>
-VISUAL_2: <Incident/claim scene>
-VISUAL_3: <Key detail scene>
-VISUAL_4: <Response/update scene>
-VISUAL_5: <Impact scene>
-VISUAL_6: <Practical workflow/takeaway scene>
+VISUAL_2: <Scene name for the incident/claim beat>
+VISUAL_3: <Scene name for the key detail beat>
+VISUAL_4: <Scene name for the response/update beat>
+VISUAL_5: <Scene name for the impact beat>
+VISUAL_6: <Scene name for the practical takeaway beat>
 KEY_FACT_1: <Concrete on-screen fact, max 8 words>
 KEY_FACT_2: <Optional second concrete fact, max 8 words; omit this line if there is none>
 COMMENT: <Pinned comment from the channel, separate from the script: one short question under 20 words asking viewers' opinion or experience about this story; no facts beyond the script, no links, no emojis>
@@ -41,6 +41,7 @@ def build_script_prompt(articles: list[dict]) -> str:
     prompt = f"{topic.SCRIPT_BRIEF.strip()}\n\n{SCRIPT_FORMAT_RULES.strip()}"
     # Dùng replace thay vì format vì brief có thể chứa dấu ngoặc nhọn; quá nửa số tin là tin cho người dùng phổ thông (3 -> 2)
     prompt = prompt.replace("{story_count}", str(STORY_COUNT)).replace("{everyday_count}", str(STORY_COUNT // 2 + 1))
+    prompt = prompt.replace("{scene_names}", ", ".join(topic.SCENE_CATALOG))
     return f"{prompt}\n\nArticles:\n{articles_payload}"
 
 
@@ -64,6 +65,15 @@ def format_stories(stories: list[dict]) -> str:
             lines.append(f"FACT-CHECK: {st['fact_check']}")
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
+
+
+def _scene_query(name: str, title: str) -> str:
+    """Tên cảnh Gemini chọn -> query ảnh stock cố định trong topic.SCENE_CATALOG; tên lạ thì dùng DEFAULT_SCENE."""
+    key = re.sub(r"[\s-]+", "_", name.strip().strip(".`'\"").lower())
+    if key not in topic.SCENE_CATALOG:
+        print(f"[WARN] {title!r}: scene {name!r} is not in SCENE_CATALOG; using {topic.DEFAULT_SCENE!r}")
+        key = topic.DEFAULT_SCENE
+    return topic.SCENE_CATALOG[key]
 
 
 def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict]:
@@ -105,6 +115,8 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
             for m in re.finditer(r"^VISUAL(?:_\d+)?:\s*(.+)$", block, flags=re.MULTILINE)
             if m.group(1).strip()
         ]
+        # VISUAL_1 (khung hình đầu) Gemini tự viết theo hãng/sản phẩm của tin; các cảnh sau là tên trong danh mục
+        visual_list = visual_list[:1] + [_scene_query(v, title) for v in visual_list[1:6]]
         visual_hint = visual_list[0] if visual_list else title
         key_facts = [
             m.group(1).strip()

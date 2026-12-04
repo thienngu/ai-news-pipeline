@@ -111,7 +111,10 @@ def drop_unrelated_photos(
         name = f"{os.path.basename(path)}{'' if v is None else f'[V{v + 1}]'}"
         evidence = opening.group(2).strip()
         if title_stems and not {w[:5] for w in re.findall(r"[a-z0-9]+", evidence.lower())} & title_stems:
-            print(f"[INFO]   - opening frame {name} rejected: {evidence or 'no reason given'}")
+            # Thứ Gemini đọc được trong ảnh không phải chủ thể của tin: loại luôn, không thì shot đầu vẫn có thể lấy ảnh này
+            # khi thiếu ảnh VISUAL_1 (tin Nvidia từng mở bằng laptop có chữ SAMSUNG)
+            kept = [(p, w) for p, w in kept if p != path]
+            print(f"[INFO]   - opening frame {name} rejected and dropped: {evidence or 'no reason given'}")
         else:
             kept = [(path, 0)] + [(p, w) for p, w in kept if p != path]
             print(f"[INFO]   - opening frame: {name} ({evidence or 'no reason given'})")
