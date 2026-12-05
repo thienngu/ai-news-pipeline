@@ -187,4 +187,7 @@ BLOCKED_STOCK_PHOTOS: set[str] = {
     "pixabay:103577",  # laptop Samsung mở đầu tin Nvidia, query "advanced computer chips laboratory desk"
     "unsplash:AzsQPbAfOJs",  # điện thoại hiện bài báo tiếng Pháp, query "smartphone displaying tech news headline"
     "unsplash:mp11_hrQXf8",  # màn hình sàn crypto Binance, query "financial stock chart office monitor"
+    "unsplash:Gm01HDZcKRQ",  # đám đông giơ điện thoại ở buổi hòa nhạc, cảnh phone_in_hand (mở đầu tin OpenAI)
+    "unsplash:2PL8CD2xzNg",  # lon Red Bull cạnh laptop, cảnh padlock_security / typing_keyboard
+    "unsplash:36sBViiRU3I",  # laptop mở trang web bán áo thun, lọt vào tin DoorDash
 }
