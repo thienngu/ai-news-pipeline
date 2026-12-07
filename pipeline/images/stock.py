@@ -40,6 +40,12 @@ def build_stock_queries(scene_hints: list[str]) -> list[tuple[str, int | None]]:
     return plan + [(q, None) for q in topic.STOCK_FALLBACK_QUERIES]
 
 
+# Ảnh đã tải trong lần chạy này: mỗi lần chạy ra nhiều video đăng cùng ngày nên tin sau không dùng lại ảnh của tin trước
+_used_photo_ids: set[str] = set()
+# Số kết quả lấy về khi chọn ngẫu nhiên: xáo 12 kết quả vẫn để ảnh laptop pEVjp7yIc2A lên 4/5 video ngày 07/12
+SHUFFLE_PER_PAGE = 30
+
+
 def fetch_unsplash_pool(
     query: str, need_count: int = 3, story_context: str = "", run_id: str = "", shuffle: bool = False
 ) -> list[tuple[str, str]]:
@@ -49,7 +55,7 @@ def fetch_unsplash_pool(
     try:
         resp = requests.get(
             "https://api.unsplash.com/search/photos",
-            params={"query": query, "per_page": 12, "orientation": "portrait"},
+            params={"query": query, "per_page": SHUFFLE_PER_PAGE if shuffle else 12, "orientation": "portrait"},
             headers={"Authorization": f"Client-ID {UNSPLASH_ACCESS_KEY}"},
             timeout=15,
         )
@@ -67,7 +73,8 @@ def fetch_unsplash_pool(
         if len(out) >= need_count:
             break
         photo_id = str(item.get("id") or "")
-        if f"unsplash:{photo_id}" in topic.BLOCKED_STOCK_PHOTOS:
+        key = f"unsplash:{photo_id}"
+        if key in topic.BLOCKED_STOCK_PHOTOS or key in _used_photo_ids:
             continue
         desc = " ".join(
             str(x or "")
@@ -98,6 +105,8 @@ def fetch_unsplash_pool(
             with Image.open(out_path) as im:
                 im.convert("RGB").save(out_path, "JPEG", quality=90)
             out.append((out_path, "unsplash"))
+            if photo_id:
+                _used_photo_ids.add(key)
         except Exception:
             _safe_remove(out_path)
     return out
@@ -117,7 +126,7 @@ def fetch_pixabay_pool(
                 "q": query,
                 "image_type": "photo",
                 "orientation": "vertical",
-                "per_page": 12,
+                "per_page": SHUFFLE_PER_PAGE if shuffle else 12,
                 "safesearch": "true",
             },
             timeout=15,
@@ -137,7 +146,8 @@ def fetch_pixabay_pool(
         if str(hit.get("type", "photo")).lower() != "photo":
             continue
         photo_id = str(hit.get("id") or "")
-        if f"pixabay:{photo_id}" in topic.BLOCKED_STOCK_PHOTOS:
+        key = f"pixabay:{photo_id}"
+        if key in topic.BLOCKED_STOCK_PHOTOS or key in _used_photo_ids:
             continue
         tags = str(hit.get("tags") or "")
         img_url = hit.get("largeImageURL") or hit.get("webformatURL")
@@ -154,6 +164,8 @@ def fetch_pixabay_pool(
             with Image.open(out_path) as im:
                 im.convert("RGB").save(out_path, "JPEG", quality=90)
             out.append((out_path, "pixabay"))
+            if photo_id:
+                _used_photo_ids.add(key)
         except Exception:
             _safe_remove(out_path)
     return out
