@@ -195,4 +195,6 @@ BLOCKED_STOCK_PHOTOS: set[str] = {
     "unsplash:2PL8CD2xzNg",  # lon Red Bull cạnh laptop, cảnh padlock_security / typing_keyboard
     "unsplash:36sBViiRU3I",  # laptop mở trang web bán áo thun, lọt vào tin DoorDash
     "unsplash:XdWkFaHI97c",  # laptop có logo Microsoft, lọt vào tin Apple ngày 07/12 (Gemini loại được 2 lần trước đó)
+    "unsplash:pKRNxEguRgM",  # bàn làm việc có ly Starbucks, Gemini nhận nhầm là logo "Anything" và cho mở đầu tin Anything
+    "unsplash:k3jAkUXY9iQ",  # màn hình Apple TV+, lọt vào tin Anything
 }
