@@ -39,8 +39,8 @@ def build_script_prompt(articles: list[dict]) -> str:
     """Prompt = phần riêng của chủ đề (topics/*.SCRIPT_BRIEF) + format cố định + danh sách bài."""
     articles_payload = json.dumps(articles, ensure_ascii=False, indent=2)
     prompt = f"{topic.SCRIPT_BRIEF.strip()}\n\n{SCRIPT_FORMAT_RULES.strip()}"
-    # Dùng replace thay vì format vì brief có thể chứa dấu ngoặc nhọn; quá nửa số tin là tin cho người dùng phổ thông (3 -> 2)
-    prompt = prompt.replace("{story_count}", str(STORY_COUNT)).replace("{everyday_count}", str(STORY_COUNT // 2 + 1))
+    # Dùng replace thay vì format vì brief có thể chứa dấu ngoặc nhọn
+    prompt = prompt.replace("{story_count}", str(STORY_COUNT))
     prompt = prompt.replace("{scene_names}", ", ".join(topic.SCENE_CATALOG))
     return f"{prompt}\n\nArticles:\n{articles_payload}"
 
