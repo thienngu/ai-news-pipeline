@@ -56,8 +56,10 @@ def collect_photo_pool(
         return photo_pool
 
     def fetch(q: str, visual_idx: int | None, count: int) -> list[tuple[str, int | None]]:
-        # Query logo giống nhau ở mọi tin cùng hãng -> chọn ngẫu nhiên trong kết quả để mỗi video mở bằng ảnh khác
-        shuffle = q == opening_query
+        # Query giống nhau ở nhiều tin (logo hãng, cảnh trong SCENE_CATALOG, query bù) trả về cùng thứ tự -> chọn ngẫu nhiên
+        # trong 12 kết quả đầu để các video không lặp ảnh (4/5 video ngày 05/12 chung 1 ảnh laptop); VISUAL_1 Gemini tự viết
+        # riêng cho từng tin nên giữ thứ tự liên quan nhất
+        shuffle = q == opening_query or visual_idx != 0
         hits = fetch_unsplash_pool(q, need_count=count, story_context=story_context, run_id=run_id, shuffle=shuffle)
         # Pixabay tìm "nvidia logo" toàn ra ảnh khác (logo Porsche, cốc bia, điện thoại trên bãi biển) nên ảnh khung hình đầu
         # (VISUAL_1) chỉ lấy từ Unsplash; không có thì shot đầu dùng ảnh của cảnh kế tiếp
