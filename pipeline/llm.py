@@ -16,6 +16,18 @@ GEMINI_ENDPOINT = (
 # Gemini quá tải (503) thường kéo dài cả phút nên giãn thời gian thử lại (5, 10, 20, 40, 60s)
 LLM_TIMEOUT_SECONDS = 150
 LLM_MAX_RETRIES = 6
+# Giá paid tier (Standard, USD / 1M token) của gemini-3.5-flash-lite: từ 2026-12-01 Google tự chuyển request
+# gemini-2.5-flash sang model này và tính theo giá của nó (aistudio.google.com/docs/pricing, xem ngày 2026-12-07).
+# Output đã gồm token "suy nghĩ". Dùng free tier thì chi phí thực là 0, con số này là chi phí nếu trả tiền.
+PRICE_INPUT_PER_M = 0.30
+PRICE_OUTPUT_PER_M = 2.50
+
+# Cộng dồn token của các lượt gọi thành công trong 1 lần chạy để tính chi phí/video
+usage_totals = {"calls": 0, "input": 0, "output": 0}
+
+
+def usage_cost_usd() -> float:
+    return (usage_totals["input"] * PRICE_INPUT_PER_M + usage_totals["output"] * PRICE_OUTPUT_PER_M) / 1_000_000
 
 
 class GeminiQuotaExhausted(RuntimeError):
@@ -93,8 +105,13 @@ def generate_text(
 
             finish = candidates[0].get("finishReason", "?")
             usage = data.get("usageMetadata") or {}
+            usage_totals["calls"] += 1
+            usage_totals["input"] += usage.get("promptTokenCount", 0)
+            usage_totals["output"] += usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0)
             print(
-                f"[INFO] LLM: finish={finish}, thinking={usage.get('thoughtsTokenCount', 0)} tokens, "
+                f"[INFO] LLM: model={data.get('modelVersion', '?')}, finish={finish}, "
+                f"input={usage.get('promptTokenCount', 0)} tokens, "
+                f"thinking={usage.get('thoughtsTokenCount', 0)} tokens, "
                 f"output={usage.get('candidatesTokenCount', 0)} tokens"
             )
             if finish == "MAX_TOKENS":

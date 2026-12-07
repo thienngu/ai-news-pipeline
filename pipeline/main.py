@@ -2,7 +2,7 @@ import time
 
 from pipeline.config import RENDER_ALL_STORIES, TMP_DIR
 from pipeline.fact_check import review_story
-from pipeline.llm import generate_scripts_with_gemini
+from pipeline.llm import generate_scripts_with_gemini, usage_cost_usd, usage_totals
 from pipeline.publish import send_telegram_message, send_telegram_video, send_youtube_post_draft
 from pipeline.render.video import build_short_video_hybrid
 from pipeline.script_format import extract_stories_info, format_stories
@@ -74,3 +74,9 @@ def main() -> None:
             for p in (mp3_path, srt_path, mp4_path):
                 _safe_remove(p)
     print(f"[INFO] Done: {len(targets)} video(s) in {time.perf_counter() - t_start:.1f}s")
+    cost = usage_cost_usd()
+    print(
+        f"[INFO] LLM cost: {usage_totals['calls']} call(s), {usage_totals['input']} input + "
+        f"{usage_totals['output']} output tokens = ${cost:.4f} at paid-tier price "
+        f"(${cost / len(targets):.4f}/video)"
+    )
