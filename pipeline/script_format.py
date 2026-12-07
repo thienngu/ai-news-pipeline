@@ -1,3 +1,4 @@
+import difflib
 import json
 import re
 
@@ -76,6 +77,31 @@ def _scene_query(name: str, title: str) -> str:
     return topic.SCENE_CATALOG[key]
 
 
+def _match_source(url: str, articles: list[dict], title: str) -> str:
+    """Link SOURCE Gemini chép -> link bài gần giống nhất: ngày 07/12 nó bỏ mất "we-should-" trong slug Pangram,
+    link ra 404 và fact-check bị bỏ qua vì không tìm thấy bài."""
+    def norm(u: str) -> str:
+        return u.split("?", 1)[0].rstrip("/").lower()
+
+    def host(u: str) -> str:
+        return norm(u).split("/")[2] if norm(u).count("/") >= 2 else ""
+
+    # So phần slug cuối link, cùng tên miền: cả link thì phần chung "https://<site>/<ngày>/" làm 2 bài khác nhau giống tới 0.74
+    def slug_ratio(l: str) -> float:
+        return difflib.SequenceMatcher(None, norm(url).rsplit("/", 1)[-1], norm(l).rsplit("/", 1)[-1]).ratio()
+
+    links = [a.get("link", "") for a in articles if a.get("link")]
+    if not links or norm(url) in {norm(l) for l in links}:
+        return url
+    same_host = [l for l in links if host(l) == host(url)]
+    best = max(same_host, key=slug_ratio, default="")
+    if not best or slug_ratio(best) < 0.8:
+        print(f"[WARN] {title!r}: SOURCE {url} matches no article link")
+        return url
+    print(f"[WARN] {title!r}: SOURCE {url} is not an article link; using {best}")
+    return best
+
+
 def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict]:
     results = []
     blocks = re.split(r"(?=^STORY\s+\d+\b)", formatted_text.strip(), flags=re.MULTILINE)
@@ -136,7 +162,7 @@ def extract_stories_info(formatted_text: str, articles: list[dict]) -> list[dict
             # SOURCE là dòng cuối mỗi story: thiếu nó nghĩa là output bị cắt giữa chừng -> không render story dở dang
             print(f"[WARN] Skipping {title!r}: no SOURCE line (LLM output likely cut off)")
             continue
-        source_url = source_match.group(1).strip()
+        source_url = _match_source(source_match.group(1).strip(), articles, title)
 
         if script_body:
             results.append(
