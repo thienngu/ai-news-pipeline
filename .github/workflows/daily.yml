@@ -45,6 +45,10 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           TTS_VOICE: ${{ secrets.TTS_VOICE }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          # Có đủ 3 secret này thì video được upload private lên YouTube, review xong chạy schedule-youtube.yml để hẹn giờ đăng
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           # Mặc định ra video cho tất cả story để chọn cái tốt nhất mà đăng
           RENDER_ALL_STORIES: ${{ inputs.all_stories }}
           STORY_COUNT: ${{ inputs.story_count }}

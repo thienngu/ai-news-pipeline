@@ -7,6 +7,10 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "").strip()
 UNSPLASH_ACCESS_KEY = os.environ.get("UNSPLASH_ACCESS_KEY", "").strip()
+# OAuth của kênh YouTube (lấy 1 lần bằng python -m pipeline.youtube_auth); thiếu thì bỏ qua bước upload
+YOUTUBE_CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
+YOUTUBE_CLIENT_SECRET = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
+YOUTUBE_REFRESH_TOKEN = os.environ.get("YOUTUBE_REFRESH_TOKEN", "").strip()
 
 # Giọng đang thử nghiệm: nam (Andrew) và nữ (Ava), luân phiên theo ngày để so sánh retention
 DEFAULT_TTS_VOICES = ["en-US-AndrewMultilingualNeural", "en-US-AvaMultilingualNeural"]

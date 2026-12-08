@@ -27,8 +27,18 @@ pipeline/
                             từ Wikimedia Commons, chỉ CC0/public domain/CC BY, ghi nguồn vào description), filters.py, pool.py,
                             relevance.py (Gemini xem ảnh stock, loại ảnh lạc đề / dễ gây hiểu lầm)
   render/                   cards.py (header, card chữ), segment.py (1 shot pan/zoom), video.py (ghép video)
-  publish.py                gửi Telegram
+  publish.py                gửi Telegram, upload YouTube (private) và hẹn giờ đăng
+  schedule_youtube.py       hẹn giờ đăng các video đã review (workflow schedule-youtube.yml)
+  youtube_auth.py           chạy 1 lần trên máy cá nhân để lấy refresh token YouTube
 ```
+
+## Đăng YouTube
+
+1. `daily.yml` upload từng video lên YouTube ở chế độ **private** (có tiêu đề, mô tả, tag), mã video nằm ở dòng `YouTube (private)` trong caption Telegram.
+2. Review video.
+3. Chạy `schedule-youtube.yml` với mã các video đạt, theo thứ tự muốn đăng: video đầu đăng sau `first_in_minutes` phút, các video sau cách nhau `gap_hours` giờ. Video không đạt để nguyên private (xóa trong Studio nếu muốn). Comment ghim vẫn đăng tay vì API không có chức năng ghim.
+
+Setup 1 lần: tạo Google Cloud project, bật YouTube Data API v3, tạo OAuth consent screen (External, chuyển sang **In production**: để Testing thì refresh token hết hạn sau 7 ngày) và OAuth client loại Desktop app, tải file JSON, chạy `python -m pipeline.youtube_auth <file.json>`, đặt 3 secret nó in ra vào GitHub.
 
 ## Muốn thay đổi thì sửa ở đâu
 
@@ -52,6 +62,7 @@ pipeline/
 |---|---|
 | `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Bắt buộc |
 | `UNSPLASH_ACCESS_KEY`, `PIXABAY_API_KEY` | Ảnh stock (thiếu cả hai thì video chỉ còn ảnh bài gốc / nền gradient) |
+| `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_REFRESH_TOKEN` | Upload YouTube (thiếu thì bỏ qua, chỉ gửi Telegram để đăng tay) |
 | `TOPIC` | Tên file chủ đề trong `topics/`, mặc định `ai_news` |
 | `RENDER_ALL_STORIES` | `true` để render tất cả story, mặc định chỉ story đầu |
 | `STORY_COUNT` | Số tin Gemini chọn mỗi lần chạy, mặc định `3` (workflow cho chọn 3/4/5) |

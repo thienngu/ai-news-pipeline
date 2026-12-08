@@ -1,0 +1,49 @@
+name: Schedule YouTube Videos
+
+on:
+  # Chạy sau khi review: các video daily.yml đã upload private được hẹn giờ đăng, video không đạt thì để nguyên private
+  workflow_dispatch:
+    inputs:
+      video_ids:
+        description: "Mã video YouTube (dòng 'YouTube (private)' trong caption Telegram), cách nhau dấu phẩy, theo thứ tự đăng"
+        type: string
+        required: true
+      gap_hours:
+        description: "Số giờ giữa 2 video"
+        type: string
+        default: "3"
+      first_in_minutes:
+        description: "Video đầu đăng sau bao nhiêu phút"
+        type: string
+        default: "10"
+
+jobs:
+  schedule:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        timeout-minutes: 5
+        run: pip install --upgrade pip && pip install requests
+
+      - name: Schedule videos
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          # Input truyền qua env, không ghép thẳng vào lệnh shell
+          VIDEO_IDS: ${{ inputs.video_ids }}
+          GAP_HOURS: ${{ inputs.gap_hours }}
+          FIRST_IN_MINUTES: ${{ inputs.first_in_minutes }}
+          PYTHONUNBUFFERED: "1"
+        run: python -m pipeline.schedule_youtube

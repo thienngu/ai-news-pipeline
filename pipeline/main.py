@@ -3,7 +3,14 @@ import time
 from pipeline.config import RENDER_ALL_STORIES, TMP_DIR
 from pipeline.fact_check import review_story
 from pipeline.llm import generate_scripts_with_gemini, usage_cost_usd, usage_totals
-from pipeline.publish import send_telegram_message, send_telegram_video, send_youtube_post_draft
+from pipeline.publish import (
+    send_telegram_message,
+    send_telegram_video,
+    send_youtube_post_draft,
+    upload_youtube_private,
+    youtube_description,
+    youtube_enabled,
+)
 from pipeline.render.video import build_short_video_hybrid
 from pipeline.script_format import extract_stories_info, format_stories
 from pipeline.sources import fetch_articles
@@ -67,6 +74,14 @@ def main() -> None:
             )
             # Ghi giọng vào caption Telegram để biết video đăng lên thuộc nhóm thử nghiệm giọng nào
             caption = f"{st['title']}\n{st['source_url']}\nVoice: {voice}"
+            if youtube_enabled():
+                # Upload lỗi thì vẫn gửi Telegram như cũ để đăng tay
+                try:
+                    video_id = upload_youtube_private(mp4_path, st["title"], youtube_description(st["source_url"], photo_credits))
+                    caption += f"\nYouTube (private): {video_id}"
+                except Exception as exc:
+                    print(f"[WARN] YouTube upload failed for {st['title']!r}: {exc}")
+                    caption += "\nYouTube: upload failed, post manually"
             send_telegram_video(mp4_path, caption=caption)
             send_youtube_post_draft(st["title"], st["source_url"], st.get("comment", ""), photo_credits)
             print(f"[INFO] Story {idx}/{len(targets)} done in {time.perf_counter() - t_story:.1f}s")
