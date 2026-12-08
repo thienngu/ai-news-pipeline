@@ -31,6 +31,7 @@ Pick the TOP {story_count} AI stories from the articles below, in this order of 
 1. Conflict or accountability involving a well-known company or person: a hearing, lawsuit, regulator or government action, complaint, scandal, resignation or firing, a fight between companies, or a company criticized or caught out. Viewers stay for these, so take every such story first.
 2. A story about everyday people's privacy, money, jobs or safety (a data breach, a payout or price change, layoffs).
 3. Only when the first two do not fill the list: a new product or feature launch, a tool for work or developers, or a business deal. Viewers swipe past these.
+Each story must be the article's own news, the event its headline reports. Never build a story from something the article mentions only as background, such as an earlier breach, lawsuit or launch from past weeks (a partnership article that recalls last month's data breach is a partnership story): viewers would take old news for today's, and the article gives too few details to check it.
 Skip stories whose main subject is a physical device or gadget that has just been announced or released (a new AI pendant, wearable, robot or smart speaker): stock photo sites cannot show it yet, so the video would show a different product. Stories about software, apps or features on existing everyday devices (phones, laptops, smartwatches) are fine.
 
 CORE WRITING RULES:
