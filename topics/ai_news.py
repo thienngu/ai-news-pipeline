@@ -197,4 +197,6 @@ BLOCKED_STOCK_PHOTOS: set[str] = {
     "unsplash:XdWkFaHI97c",  # laptop có logo Microsoft, lọt vào tin Apple ngày 07/12 (Gemini loại được 2 lần trước đó)
     "unsplash:pKRNxEguRgM",  # bàn làm việc có ly Starbucks, Gemini nhận nhầm là logo "Anything" và cho mở đầu tin Anything
     "unsplash:k3jAkUXY9iQ",  # màn hình Apple TV+, lọt vào tin Anything
+    "unsplash:AgZwKKtFi-k",  # card đồ họa chữ "GEFORCE RTX" và tản nhiệt EVGA, lọt vào tin OpenAI ngày 08/12
+    "unsplash:S8uY_eZ7cHo",  # chip Intel Pentium, khung cuối tin Nvidia ngày 08/12
 }
