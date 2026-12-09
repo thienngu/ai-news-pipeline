@@ -9,7 +9,7 @@ on:
         type: boolean
         default: true
       story_count:
-        description: "Số tin chọn ra (mỗi tin thêm 2 lượt gọi Gemini: fact-check + kiểm tra ảnh)"
+        description: "Số tin chọn ra (mỗi tin thêm 3 lượt gọi Gemini: fact-check + kiểm tra ảnh + kiểm tra video)"
         type: choice
         options: ["3", "4", "5"]
         default: "3"

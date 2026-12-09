@@ -75,15 +75,14 @@ def main() -> None:
             )
             # Ghi giọng vào caption Telegram để biết video đăng lên thuộc nhóm thử nghiệm giọng nào
             caption = f"{st['title']}\n{st['source_url']}\nVoice: {voice}"
-            # Cổng tự đăng chạy song song với review tay để so kết quả; lỗi trong cổng thì coi như phải duyệt tay
-            try:
-                hold_reasons = publish_gate(st, articles)
-            except Exception as exc:
-                hold_reasons = [f"gate error ({type(exc).__name__}: {exc})"]
-            gate = "PASS" if not hold_reasons else "HOLD (" + "; ".join(hold_reasons) + ")"
+            # Cổng tự đăng chạy song song với review tay để so kết quả, chưa tự hẹn giờ đăng
+            verdict, reasons = publish_gate(st, articles, mp4_path)
+            gate = verdict + (" (" + "; ".join(reasons) + ")" if reasons else "")
             print(f"[INFO] Auto-publish gate {st['title']!r}: {gate}")
-            caption += f"\nAuto-publish: {gate}"
-            if youtube_enabled():
+            if youtube_enabled() and verdict == "REJECT":
+                # Nội dung nhiều khả năng sai: không upload, video vẫn gửi Telegram để xem lý do
+                caption += "\nYouTube: not uploaded (rejected)"
+            elif youtube_enabled():
                 # Upload lỗi thì vẫn gửi Telegram như cũ để đăng tay
                 try:
                     video_id = upload_youtube_private(mp4_path, st["title"], youtube_description(st["source_url"], photo_credits))
@@ -91,6 +90,8 @@ def main() -> None:
                 except Exception as exc:
                     print(f"[WARN] YouTube upload failed for {st['title']!r}: {exc}")
                     caption += "\nYouTube: upload failed, post manually"
+            # Để cuối vì caption bị cắt ở 1024 ký tự, không làm mất dòng mã video phía trên
+            caption += f"\nAuto-publish: {gate}"
             send_telegram_video(mp4_path, caption=caption)
             send_youtube_post_draft(st["title"], st["source_url"], st.get("comment", ""), photo_credits)
             print(f"[INFO] Story {idx}/{len(targets)} done in {time.perf_counter() - t_story:.1f}s")

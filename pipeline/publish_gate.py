@@ -2,6 +2,7 @@ import math
 import re
 
 from pipeline.fact_check import _find_article
+from pipeline.video_check import check_video
 
 _WORD_VALUES = {
     w: i
@@ -101,20 +102,40 @@ def _unsupported_numbers(published: str, source: str) -> list[str]:
     return unsupported
 
 
-def publish_gate(story: dict, articles: list[dict]) -> list[str]:
-    """Lý do video phải chờ duyệt tay (list rỗng = được tự đăng). Đang chạy song song với review tay
-    để so kết quả, chưa tự hẹn giờ đăng."""
-    reasons = []
+def _check_text(story: dict, articles: list[dict]) -> tuple[list[str], list[str]]:
+    """(lý do REJECT, lý do HOLD) từ chữ của video: fact-check không chạy được hoặc con số bài không có -> REJECT,
+    chủ đề nhạy cảm -> HOLD (nội dung có thể đúng, cần người xem)."""
+    reject, hold = [], []
     fact_check = story.get("fact_check", "")
     if not fact_check.startswith(("OK", "FIXED")):
-        reasons.append(f"fact-check {fact_check or 'missing'}")
+        reject.append(f"fact-check {fact_check or 'missing'}")
     published = "\n".join([story["title"], story["script"], *(story.get("key_facts") or []), story.get("comment", "")])
     article = _find_article(story["source_url"], articles) or {}
     source = "\n".join(article.get(k) or "" for k in ("title", "summary", "article_text"))
     unsupported = _unsupported_numbers(published, source)
     if unsupported:
-        reasons.append("numbers not in the article: " + ", ".join(unsupported))
+        reject.append("numbers not in the article: " + ", ".join(unsupported))
     sensitive = sorted({m.group(0).lower() for m in SENSITIVE_PATTERN.finditer(published)})
     if sensitive:
-        reasons.append("sensitive topic: " + ", ".join(sensitive))
-    return reasons
+        hold.append("sensitive topic: " + ", ".join(sensitive))
+    return reject, hold
+
+
+def publish_gate(story: dict, articles: list[dict], mp4_path: str) -> tuple[str, list[str]]:
+    """Cổng tự đăng -> (kết quả, lý do). REJECT: nội dung nhiều khả năng sai, không upload; HOLD: upload private chờ duyệt tay
+    (chủ đề nhạy cảm, hoặc cổng không chấm được); PASS: được tự đăng. Đang chạy song song với review tay để so kết quả,
+    chưa tự hẹn giờ đăng."""
+    reject, hold = [], []
+    for name, check in (("text", lambda: _check_text(story, articles)), ("video", lambda: check_video(mp4_path, story))):
+        # Lỗi trong cổng là chưa chấm được, không phải nội dung sai: chờ duyệt tay
+        try:
+            r, h = check()
+        except Exception as exc:
+            r, h = [], [f"{name} check error ({type(exc).__name__}: {exc})"]
+        reject += r
+        hold += h
+    if reject:
+        return "REJECT", reject + hold
+    if hold:
+        return "HOLD", hold
+    return "PASS", []
