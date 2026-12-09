@@ -21,14 +21,15 @@ Flag a frame only when it clearly has one of these problems:
 - Its main subject is a brand, logo, product, app screen or device of a company the story does not mention (a GeForce RTX graphics card in a story about OpenAI, an Intel chip in a story about Nvidia, a Samsung laptop in a story about Nvidia), so viewers would think that company is involved. Small logos on everyday laptops and phones are fine.
 - It shows the face of a real person who is not clearly one of the people the story names, so viewers would take that person for someone in the story.
 - It shows a flag, government building, landmark or readable non-English text that does not match the country or place in the story.
-- It shows a chart, table or figures that the story does not report, so viewers would read them as this story's data.
+- It shows a chart, table or figures that the story (title, script and fact cards) does not report, so viewers would read them as this story's data.
 - It could embarrass or upset viewers next to this story (medical, sexual, weapons, violence, death) when the story is not about that.
 - Text on screen (the title header, subtitles, fact cards) is cut off, overlaps other text, or cannot be read.
-Frames that suit the story's subject are fine, including generic tech scenes (laptops, phones, code on screens, circuit boards, offices). When unsure, answer OK.
+Frames that suit the story's subject are fine, including generic tech scenes (laptops, phones, code on screens, circuit boards, offices). Text boxes showing the title or a fact card listed below are the video's own text, already checked: judge only whether that text is cut off or unreadable. When unsure, answer OK.
 
 STORY
 Title: {title}
 Script: {script}
+Fact cards: {key_facts}
 
 FRAMES (time in the video)
 {frames}
@@ -90,7 +91,13 @@ def check_video(mp4_path: str, story: dict) -> tuple[list[str], list[str]]:
     times = [f"{i}: {int(t // 60)}:{t % 60:04.1f}" for i, (t, _img) in enumerate(frames, start=1)]
     try:
         reply = generate_text(
-            VIDEO_CHECK_PROMPT.format(title=story["title"], script=story["script"], frames="\n".join(times)),
+            # Thiếu fact card thì Gemini tưởng card số liệu của chính video là số liệu lạ (09/12 card "2.5 billion" tin DOJ)
+            VIDEO_CHECK_PROMPT.format(
+                title=story["title"],
+                script=story["script"],
+                key_facts="; ".join(story.get("key_facts") or []) or "none",
+                frames="\n".join(times),
+            ),
             images=[img for _t, img in frames],
             temperature=0,
         )

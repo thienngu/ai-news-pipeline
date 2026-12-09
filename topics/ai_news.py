@@ -200,4 +200,5 @@ BLOCKED_STOCK_PHOTOS: set[str] = {
     "unsplash:k3jAkUXY9iQ",  # màn hình Apple TV+, lọt vào tin Anything
     "unsplash:AgZwKKtFi-k",  # card đồ họa chữ "GEFORCE RTX" và tản nhiệt EVGA, lọt vào tin OpenAI ngày 08/12
     "unsplash:S8uY_eZ7cHo",  # chip Intel Pentium, khung cuối tin Nvidia ngày 08/12
+    "unsplash:dvsL7GSPlnE",  # thanh RAM chữ "HYPERX" trong máy tính, khung mở đầu tin Nvidia / DOJ ngày 09/12
 }

@@ -73,7 +73,7 @@ def review_story(story: dict, articles: list[dict]) -> dict:
         key_facts="\n".join(f"KEY_FACT_{k}: {f}" for k, f in enumerate(story.get("key_facts") or [], 1)),
         comment=story.get("comment", ""),
     )
-    # Ngày 09/12 reply sai format ở 3/5 tin -> hỏi lại 1 lần; vẫn sai thì giữ bản nháp (cổng tự đăng giữ video lại)
+    # Reply sai format -> hỏi lại 1 lần; vẫn sai thì giữ bản nháp (cổng tự đăng giữ video lại)
     for attempt in (1, 2):
         try:
             reply = generate_text(prompt, temperature=0)
@@ -96,7 +96,10 @@ def review_story(story: dict, articles: list[dict]) -> dict:
         elif not parsed:
             problem = "reply could not be parsed"
         elif new_words < old_words * 0.6:
-            problem = f"script shrank from {old_words} to {new_words} words"
+            # Cắt quá nhiều = bản nháp có nhiều chi tiết bài không nói; không hỏi lại vì lần sau có thể dễ dãi hơn
+            # (09/12 tin Microsoft: lần 1 cắt 64 -> 37 từ, lần 2 chỉ sửa 1 chỗ, tiêu đề nói quá vẫn lọt)
+            print(f"[WARN] Fact-check for {story['title']!r} cut the script from {old_words} to {new_words} words; keeping the draft")
+            return {**story, "fact_check": f"FAILED (too many unsupported claims, {old_words} -> {new_words} words)"}
         else:
             break
         # In cả reply để tìm nguyên nhân sai format (chưa rõ)
