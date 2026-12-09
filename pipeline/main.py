@@ -4,6 +4,7 @@ from pipeline.config import ARTICLE_URLS, RENDER_ALL_STORIES, TMP_DIR
 from pipeline.fact_check import review_story
 from pipeline.llm import generate_scripts_with_gemini, usage_cost_usd, usage_totals
 from pipeline.publish import (
+    send_comment_draft,
     send_telegram_message,
     send_telegram_video,
     send_youtube_post_draft,
@@ -93,7 +94,9 @@ def main() -> None:
             # Để cuối vì caption bị cắt ở 1024 ký tự, không làm mất dòng mã video phía trên
             caption += f"\nAuto-publish: {gate}"
             send_telegram_video(mp4_path, caption=caption)
-            send_youtube_post_draft(st["title"], st["source_url"], st.get("comment", ""), photo_credits)
+            if st.get("comment"):
+                send_comment_draft(st["comment"])
+            send_youtube_post_draft(st["title"], st["source_url"], photo_credits)
             print(f"[INFO] Story {idx}/{len(targets)} done in {time.perf_counter() - t_story:.1f}s")
         finally:
             for p in (mp3_path, srt_path, mp4_path):

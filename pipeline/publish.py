@@ -71,8 +71,13 @@ def youtube_description(source_url: str, photo_credits: list[str] | None = None)
     return f"{topic.YOUTUBE_DESCRIPTION_INTRO}\n\nSource: {source_url}{credits}\n\n{topic.YOUTUBE_HASHTAGS}"
 
 
-def send_youtube_post_draft(title: str, source_url: str, comment: str = "", photo_credits: list[str] | None = None) -> None:
-    """Gửi bản soạn sẵn tiêu đề / mô tả / tag / comment ghim để copy khi đăng YouTube (chạm vào khối chữ monospace là copy)."""
+def send_comment_draft(comment: str) -> None:
+    """Comment ghim thành tin riêng ngay dưới video: cả tin chỉ có 1 khối chữ, chạm hay nhấn giữ để copy đều ra đúng comment."""
+    send_telegram_message(f"<code>{html.escape(comment)}</code>", parse_mode="HTML")
+
+
+def send_youtube_post_draft(title: str, source_url: str, photo_credits: list[str] | None = None) -> None:
+    """Gửi bản soạn sẵn tiêu đề / mô tả / tag để copy khi đăng YouTube (chạm vào khối chữ monospace là copy)."""
     description = youtube_description(source_url, photo_credits)
     text = (
         "YouTube post (tap a block to copy)\n\n"
@@ -80,8 +85,6 @@ def send_youtube_post_draft(title: str, source_url: str, comment: str = "", phot
         f"DESCRIPTION\n<pre>{html.escape(description)}</pre>\n\n"
         f"TAGS\n<code>{html.escape(topic.YOUTUBE_TAGS)}</code>"
     )
-    if comment:
-        text += f"\n\nPINNED COMMENT\n<code>{html.escape(comment)}</code>"
     send_telegram_message(text, parse_mode="HTML")
 
 

@@ -41,7 +41,7 @@ pipeline/
 
 1. `daily.yml` upload từng video lên YouTube ở chế độ **private** (có tiêu đề, mô tả, tag), mã video nằm ở dòng `YouTube (private)` trong caption Telegram. Video bị cổng tự đăng REJECT thì không upload.
 2. Review video. Dòng `Auto-publish: PASS / HOLD (lý do) / REJECT (lý do)` trong caption là kết quả cổng tự đăng; hiện chỉ để so với kết quả review, chưa tự hẹn giờ.
-3. Chạy `schedule-youtube.yml` với mã các video đạt, theo thứ tự muốn đăng: video đầu đăng sau `first_in_minutes` phút, các video sau cách nhau `gap_hours` giờ. Video không đạt để nguyên private (xóa trong Studio nếu muốn). Comment ghim vẫn đăng tay vì API không có chức năng ghim.
+3. Chạy `schedule-youtube.yml` với mã các video đạt, theo thứ tự muốn đăng: video đầu đăng sau `first_in_minutes` phút, các video sau cách nhau `gap_hours` giờ. Video không đạt để nguyên private (xóa trong Studio nếu muốn). Comment ghim vẫn đăng tay (API không có chức năng ghim, video private không cho comment); nội dung comment là tin Telegram riêng ngay dưới video, chạm vào là copy.
 
 Setup 1 lần: tạo Google Cloud project, bật YouTube Data API v3, tạo OAuth consent screen (External, chuyển sang **In production**: để Testing thì refresh token hết hạn sau 7 ngày) và OAuth client loại Desktop app, tải file JSON, chạy `python -m pipeline.youtube_auth <file.json>`, đặt 3 secret nó in ra vào GitHub.
 
