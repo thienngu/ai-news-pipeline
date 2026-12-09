@@ -11,6 +11,7 @@ from pipeline.publish import (
     youtube_description,
     youtube_enabled,
 )
+from pipeline.publish_gate import publish_gate
 from pipeline.render.video import build_short_video_hybrid
 from pipeline.script_format import extract_stories_info, format_stories
 from pipeline.sources import fetch_articles
@@ -74,6 +75,14 @@ def main() -> None:
             )
             # Ghi giọng vào caption Telegram để biết video đăng lên thuộc nhóm thử nghiệm giọng nào
             caption = f"{st['title']}\n{st['source_url']}\nVoice: {voice}"
+            # Cổng tự đăng chạy song song với review tay để so kết quả; lỗi trong cổng thì coi như phải duyệt tay
+            try:
+                hold_reasons = publish_gate(st, articles)
+            except Exception as exc:
+                hold_reasons = [f"gate error ({type(exc).__name__}: {exc})"]
+            gate = "PASS" if not hold_reasons else "HOLD (" + "; ".join(hold_reasons) + ")"
+            print(f"[INFO] Auto-publish gate {st['title']!r}: {gate}")
+            caption += f"\nAuto-publish: {gate}"
             if youtube_enabled():
                 # Upload lỗi thì vẫn gửi Telegram như cũ để đăng tay
                 try:

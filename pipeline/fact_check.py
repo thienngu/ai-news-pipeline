@@ -73,24 +73,36 @@ def review_story(story: dict, articles: list[dict]) -> dict:
         key_facts="\n".join(f"KEY_FACT_{k}: {f}" for k, f in enumerate(story.get("key_facts") or [], 1)),
         comment=story.get("comment", ""),
     )
-    try:
-        reply = generate_text(prompt, temperature=0)
-    except Exception as exc:
-        print(f"[WARN] Fact-check failed for {story['title']!r} ({type(exc).__name__}); keeping the draft")
-        return {**story, "fact_check": "FAILED (kept draft)"}
+    # Ngày 09/12 reply sai format ở 3/5 tin -> hỏi lại 1 lần; vẫn sai thì giữ bản nháp (cổng tự đăng giữ video lại)
+    for attempt in (1, 2):
+        try:
+            reply = generate_text(prompt, temperature=0)
+        except Exception as exc:
+            print(f"[WARN] Fact-check failed for {story['title']!r} ({type(exc).__name__}); keeping the draft")
+            return {**story, "fact_check": "FAILED (kept draft)"}
 
-    verdict = re.search(r"^VERDICT:\s*(OK|FIXED)\b", reply, flags=re.MULTILINE | re.IGNORECASE)
-    # Gemini đôi khi chép nguyên câu mới vào CHANGE -> cắt ngắn cho log/Telegram dễ đọc
-    changes = [
-        c if len(c) <= 140 else c[:137].rstrip() + "..."
-        for c in (m.group(1).strip() for m in re.finditer(r"^CHANGE:\s*(.+)$", reply, flags=re.MULTILINE))
-    ]
-    # Dùng lại parser chính; SOURCE thêm vào để đánh dấu story đầy đủ
-    parsed = extract_stories_info(f"STORY 1\n{reply}\nSOURCE: {story['source_url']}", articles)
-    old_words = len(story["script"].split())
-    new_words = len(parsed[0]["script"].split()) if parsed else 0
-    if not verdict or not parsed or new_words < old_words * 0.6:
-        print(f"[WARN] Fact-check reply for {story['title']!r} looks malformed; keeping the draft")
+        verdict = re.search(r"^VERDICT:\s*(OK|FIXED)\b", reply, flags=re.MULTILINE | re.IGNORECASE)
+        # Gemini đôi khi chép nguyên câu mới vào CHANGE -> cắt ngắn cho log/Telegram dễ đọc
+        changes = [
+            c if len(c) <= 140 else c[:137].rstrip() + "..."
+            for c in (m.group(1).strip() for m in re.finditer(r"^CHANGE:\s*(.+)$", reply, flags=re.MULTILINE))
+        ]
+        # Dùng lại parser chính; SOURCE thêm vào để đánh dấu story đầy đủ
+        parsed = extract_stories_info(f"STORY 1\n{reply}\nSOURCE: {story['source_url']}", articles)
+        old_words = len(story["script"].split())
+        new_words = len(parsed[0]["script"].split()) if parsed else 0
+        if not verdict:
+            problem = "no VERDICT line"
+        elif not parsed:
+            problem = "reply could not be parsed"
+        elif new_words < old_words * 0.6:
+            problem = f"script shrank from {old_words} to {new_words} words"
+        else:
+            break
+        # In cả reply để tìm nguyên nhân sai format (chưa rõ)
+        print(f"[WARN] Fact-check reply for {story['title']!r} looks malformed ({problem}), attempt {attempt}/2:\n{reply[:1000]}")
+    else:
+        print(f"[WARN] Fact-check for {story['title']!r} gave no usable reply; keeping the draft")
         return {**story, "fact_check": "FAILED (kept draft)"}
 
     if verdict.group(1).upper() == "OK":

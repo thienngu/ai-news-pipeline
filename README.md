@@ -20,6 +20,8 @@ pipeline/
   llm.py                    gọi Gemini
   script_format.py          ghép prompt + parse output (STORY/TITLE/SCRIPT/VISUAL/KEY_FACT/SOURCE)
   fact_check.py             LLM đọc lại từng story so với bài gốc, sửa chỗ nói sai/nói quá
+  publish_gate.py           cổng tự đăng: video phải chờ duyệt tay khi fact-check không chạy được, có con số bài gốc
+                            không có, hoặc là tin tội phạm / kiện tụng / đời tư (dòng Auto-publish trong caption Telegram)
   tts.py                    giọng đọc edge-tts
   subtitles.py              phụ đề ASS/SRT
   layout.py                 quyết định ảnh phủ kín khung hay đặt trên nền mờ
@@ -35,7 +37,7 @@ pipeline/
 ## Đăng YouTube
 
 1. `daily.yml` upload từng video lên YouTube ở chế độ **private** (có tiêu đề, mô tả, tag), mã video nằm ở dòng `YouTube (private)` trong caption Telegram.
-2. Review video.
+2. Review video. Caption có dòng `Auto-publish: PASS` hoặc `HOLD (lý do)` là kết quả cổng tự đăng; hiện chỉ để so với kết quả review, chưa tự hẹn giờ.
 3. Chạy `schedule-youtube.yml` với mã các video đạt, theo thứ tự muốn đăng: video đầu đăng sau `first_in_minutes` phút, các video sau cách nhau `gap_hours` giờ. Video không đạt để nguyên private (xóa trong Studio nếu muốn). Comment ghim vẫn đăng tay vì API không có chức năng ghim.
 
 Setup 1 lần: tạo Google Cloud project, bật YouTube Data API v3, tạo OAuth consent screen (External, chuyển sang **In production**: để Testing thì refresh token hết hạn sau 7 ngày) và OAuth client loại Desktop app, tải file JSON, chạy `python -m pipeline.youtube_auth <file.json>`, đặt 3 secret nó in ra vào GitHub.
