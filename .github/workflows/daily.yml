@@ -13,6 +13,10 @@ on:
         type: choice
         options: ["3", "4", "5"]
         default: "3"
+      article_urls:
+        description: "Chỉ làm tin từ các link bài này, cách nhau dấu phẩy (để trống = tự chọn tin 24h qua); dùng để chạy lại tin sau khi sửa bot"
+        type: string
+        default: ""
 
 jobs:
   run-bot:
@@ -52,6 +56,7 @@ jobs:
           # Mặc định ra video cho tất cả story để chọn cái tốt nhất mà đăng
           RENDER_ALL_STORIES: ${{ inputs.all_stories }}
           STORY_COUNT: ${{ inputs.story_count }}
+          ARTICLE_URLS: ${{ inputs.article_urls }}
           # In log ngay từng dòng (mặc định Python gom lại in một lượt, nhìn như bot bị treo)
           PYTHONUNBUFFERED: "1"
         run: python bot.py

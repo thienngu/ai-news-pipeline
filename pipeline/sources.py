@@ -30,9 +30,11 @@ def parse_published_dt(entry):
     return None
 
 
-def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
+def fetch_articles(hours: int = 24, max_items: int = 12, links: list[str] | None = None) -> list[dict]:
     now = datetime.datetime.now(datetime.timezone.utc)
     cutoff = now - datetime.timedelta(hours=hours)
+    # Chạy lại bài chỉ định (tin bị loại, sau khi sửa bot): tìm trong cả feed, bỏ giới hạn 8 bài mới nhất và mốc thời gian
+    wanted = {_norm_link(u) for u in links or []}
 
     recent_items = []
     fallback_items = []
@@ -44,11 +46,13 @@ def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
             if not parsed.entries:
                 reason = getattr(parsed, "bozo_exception", None) or "no error reported"
                 print(f"[WARN] RSS {source_name} empty (HTTP status {getattr(parsed, 'status', 'n/a')}, {reason})")
-            for entry in parsed.entries[:8]:
+            for entry in parsed.entries if wanted else parsed.entries[:8]:
                 title = clean_html(entry.get("title", ""))
                 link = (entry.get("link") or "").strip()
                 summary = clean_html(entry.get("summary") or entry.get("description") or "")[:400]
                 if not title or not link:
+                    continue
+                if wanted and _norm_link(link) not in wanted:
                     continue
 
                 pub_dt = parse_published_dt(entry)
@@ -65,7 +69,7 @@ def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
         except Exception as exc:
             print(f"[WARN] Failed to fetch {source_name}: {exc}")
 
-    selected = recent_items if recent_items else fallback_items
+    selected = recent_items if recent_items and not wanted else fallback_items
     seen = set()
     unique_items = []
     for item in selected:
@@ -76,9 +80,12 @@ def fetch_articles(hours: int = 24, max_items: int = 12) -> list[dict]:
         if len(unique_items) >= max_items:
             break
 
-    if not recent_items:
+    if not recent_items and not wanted:
         print(f"[WARN] No article in the last {hours}h, using latest entries instead")
     print(f"[INFO] Articles: {len(unique_items)} selected ({len(recent_items)} from the last {hours}h)")
+    missing = wanted - {_norm_link(item["link"]) for item in unique_items}
+    if missing:
+        print(f"[WARN] Requested articles not found in any feed: {sorted(missing)}")
 
     # Gửi kèm chữ thân bài để LLM viết đúng nội dung; chỉ tải link cùng site với feed của nó
     feed_urls = dict(topic.RSS_FEEDS)
@@ -96,3 +103,7 @@ def _same_site(link: str, feed_url: str) -> bool:
     def site(url: str) -> str:
         return ".".join((urlparse(url).hostname or "").lower().split(".")[-2:])
     return urlparse(link).scheme == "https" and bool(site(link)) and site(link) == site(feed_url)
+
+
+def _norm_link(url: str) -> str:
+    return url.split("?", 1)[0].rstrip("/").lower()

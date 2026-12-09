@@ -71,6 +71,7 @@ Setup 1 lần: tạo Google Cloud project, bật YouTube Data API v3, tạo OAut
 | `TOPIC` | Tên file chủ đề trong `topics/`, mặc định `ai_news` |
 | `RENDER_ALL_STORIES` | `true` để render tất cả story, mặc định chỉ story đầu |
 | `STORY_COUNT` | Số tin Gemini chọn mỗi lần chạy, mặc định `3` (workflow cho chọn 3/4/5) |
+| `ARTICLE_URLS` | Link bài cách nhau dấu phẩy: chỉ làm tin từ các bài này (chạy lại tin sau khi sửa bot), bài phải còn trong feed; để trống = tự chọn tin 24h qua |
 | `TMP_DIR` | Thư mục file tạm, mặc định `/tmp` (đặt khi chạy thử trên máy không có `/tmp`) |
 
 Cần `ffmpeg` / `ffprobe` trong PATH và các package: `feedparser requests edge-tts pillow`.
