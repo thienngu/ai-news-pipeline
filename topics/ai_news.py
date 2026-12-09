@@ -201,4 +201,5 @@ BLOCKED_STOCK_PHOTOS: set[str] = {
     "unsplash:AgZwKKtFi-k",  # card đồ họa chữ "GEFORCE RTX" và tản nhiệt EVGA, lọt vào tin OpenAI ngày 08/12
     "unsplash:S8uY_eZ7cHo",  # chip Intel Pentium, khung cuối tin Nvidia ngày 08/12
     "unsplash:dvsL7GSPlnE",  # thanh RAM chữ "HYPERX" trong máy tính, khung mở đầu tin Nvidia / DOJ ngày 09/12
+    "unsplash:j46DYwOSj_M",  # mặt rõ mấy người châu Á họp bàn, hiện lúc "Defendants face charges" tin DOJ ngày 09/12 (như thể là bị cáo)
 }
