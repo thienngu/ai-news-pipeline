@@ -83,8 +83,10 @@ def _match_source(url: str, articles: list[dict], title: str) -> str:
     def norm(u: str) -> str:
         return u.split("?", 1)[0].rstrip("/").lower()
 
+    # Tên miền chính: ngày 10/12 Gemini chép "www.www.theverge.com", so cả host thì không khớp bài nào
     def host(u: str) -> str:
-        return norm(u).split("/")[2] if norm(u).count("/") >= 2 else ""
+        h = norm(u).split("/")[2] if norm(u).count("/") >= 2 else ""
+        return ".".join(h.split(".")[-2:])
 
     # So phần slug cuối link, cùng tên miền: cả link thì phần chung "https://<site>/<ngày>/" làm 2 bài khác nhau giống tới 0.74
     def slug_ratio(l: str) -> float:
