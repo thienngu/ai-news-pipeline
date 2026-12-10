@@ -24,7 +24,7 @@ Flag a frame only when it clearly has one of these problems:
 - It shows a chart, table or figures that the story (title, script and fact cards) does not report, so viewers would read them as this story's data.
 - It could embarrass or upset viewers next to this story (medical, sexual, weapons, violence, death) when the story is not about that.
 - Text on screen (the title header, subtitles, fact cards) is cut off, overlaps other text, or cannot be read.
-Frames that suit the story's subject are fine, including generic tech scenes (laptops, phones, code on screens, circuit boards, offices). Text boxes showing the title or a fact card listed below are the video's own text, already checked: judge only whether that text is cut off or unreadable. When unsure, answer OK.
+Frames that suit the story's subject are fine, including generic tech scenes (laptops, phones, code on screens, circuit boards, offices). Text boxes showing the title or a fact card listed below are the video's own text, already checked: judge only whether that text is cut off or unreadable. Do not flag spelling, grammar or wording. When unsure, answer OK.
 
 STORY
 Title: {title}

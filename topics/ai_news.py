@@ -202,4 +202,7 @@ BLOCKED_STOCK_PHOTOS: set[str] = {
     "unsplash:S8uY_eZ7cHo",  # chip Intel Pentium, khung cuối tin Nvidia ngày 08/12
     "unsplash:dvsL7GSPlnE",  # thanh RAM chữ "HYPERX" trong máy tính, khung mở đầu tin Nvidia / DOJ ngày 09/12
     "unsplash:j46DYwOSj_M",  # mặt rõ mấy người châu Á họp bàn, hiện lúc "Defendants face charges" tin DOJ ngày 09/12 (như thể là bị cáo)
+    "unsplash:2AkjypCT99E",  # người đội tóc giả luật sư cầm búa (ảnh hóa trang, mặt rõ), lọt vào tin OpenAI ngày 10/12
+    "unsplash:YE1XmSKIu1w",  # ảnh đen trắng 2 người đàn ông xem điện thoại (mặt rõ), hiện lúc "bad bots ... fraud" tin Foil ngày 10/12, cũng lọt tin Microsoft 09/12
+    "unsplash:KCYPALYiP3o",  # tay cầm iPhone đầy icon app, khung cuối tin Cloudflare ngày 10/12
 }
