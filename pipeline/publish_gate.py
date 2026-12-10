@@ -19,11 +19,12 @@ _SUFFIXES = {"k": 10**3, "m": 10**6, "mn": 10**6, "b": 10**9, "bn": 10**9, "t": 
 _BARE_SCALES = {**{f"{w}s": v for w, v in _MULTIPLIERS.items()}, **{w: v for w, v in _MULTIPLIERS.items() if w != "hundred"}}
 _TOKEN = re.compile(r"\d[\d,]*(?:\.\d+)?[a-z]*|[a-z]+")
 
-# Tin về tội phạm, kiện tụng, cáo buộc hay đời tư người thật: nói sai là rủi ro pháp lý, luôn chờ duyệt tay
+# Tin về tội phạm, bạo lực, cái chết hay đời tư người thật: nói sai là rủi ro pháp lý, luôn chờ duyệt tay.
+# Không gồm kiện tụng / cáo buộc / fraud: tin công nghệ thường có (kiện bản quyền, startup chống gian lận, "critics accused"),
+# fact-check đã giữ cách nói "allegedly"; 10/12 3/5 tin bị HOLD vì "fraud", "accused" dù review thấy đăng được
 SENSITIVE_PATTERN = re.compile(
-    r"\b(indict\w*|charged|criminal|arrest\w*|prosecut\w*|convict\w*|guilty|fraud\w*|smuggl\w*|lawsuits?|sue[sd]?|suing|"
-    r"alleg\w*|accus\w*|spy|spies|spying|espionage|affairs?|harass\w*|assault\w*|abuse\w*|murder\w*|suicide|killed|"
-    r"died|death|prison|jail\w*|police|scandal\w*)\b",
+    r"\b(indict\w*|charged with|criminal|arrest\w*|prosecut\w*|convict\w*|guilty|smuggl\w*|spy|spies|spying|espionage|"
+    r"affair|harass\w*|assault\w*|murder\w*|suicide|shoot(?:ing|ings|er|ers)|killed|died|death|prison|jail\w*|scandal\w*)\b",
     re.IGNORECASE,
 )
 
