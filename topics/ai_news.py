@@ -104,7 +104,9 @@ SCENE_CATALOG = {
     "typing_keyboard": "hands typing laptop keyboard",
     "code_screen": "programming code computer screen",
     "video_call": "video call laptop",
-    "office_team": "office team working laptops",
+    # Văn phòng không người: query "office team" gần như luôn ra ảnh mặt người rõ, người xem tưởng là người được nêu tên trong tin
+    # (11/12 tin Google hiện ảnh 4 người lúc "Jeff Klingner stepped down", 09/12 tin DOJ hiện ảnh người họp lúc nói bị cáo)
+    "office_team": "empty office desks computers",
     "student_laptop": "student studying laptop",
     "circuit_board": "circuit board macro",
     "computer_chip": "computer processor chip",
