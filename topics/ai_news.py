@@ -208,4 +208,5 @@ BLOCKED_STOCK_PHOTOS: set[str] = {
     "unsplash:YE1XmSKIu1w",  # ảnh đen trắng 2 người đàn ông xem điện thoại (mặt rõ), hiện lúc "bad bots ... fraud" tin Foil ngày 10/12, cũng lọt tin Microsoft 09/12
     "unsplash:KCYPALYiP3o",  # tay cầm iPhone đầy icon app, khung cuối tin Cloudflare ngày 10/12
     "unsplash:oMtJYEbniH8",  # mặt rõ 4 người quanh laptop (cảnh office_team), hiện lúc "Jeff Klingner stepped down" tin Google ngày 11/12
+    "unsplash:z5k5vWGh7Nk",  # laptop mở bảng số ca COVID "Total Confirmed 5.102.573" cạnh bản đồ thế giới, lọt cả 2 bước kiểm tra ảnh, tin Chrome ngày 11/12
 }
