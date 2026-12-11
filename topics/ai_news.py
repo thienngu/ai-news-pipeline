@@ -209,4 +209,5 @@ BLOCKED_STOCK_PHOTOS: set[str] = {
     "unsplash:KCYPALYiP3o",  # tay cầm iPhone đầy icon app, khung cuối tin Cloudflare ngày 10/12
     "unsplash:oMtJYEbniH8",  # mặt rõ 4 người quanh laptop (cảnh office_team), hiện lúc "Jeff Klingner stepped down" tin Google ngày 11/12
     "unsplash:z5k5vWGh7Nk",  # laptop mở bảng số ca COVID "Total Confirmed 5.102.573" cạnh bản đồ thế giới, lọt cả 2 bước kiểm tra ảnh, tin Chrome ngày 11/12
+    "unsplash:d4Kco3u0dDI",  # người trùm mũ trước màn hình code xanh (ảnh "hacker"), hiện lúc nói Klingner tố Google thất hứa, tin Google ngày 11/12
 }
