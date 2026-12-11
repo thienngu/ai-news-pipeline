@@ -10,6 +10,7 @@ Fix only these problems:
 - A claim in TITLE, SCRIPT, KEY_FACT or COMMENT that the ARTICLE does not state.
 - Overstated certainty, scope or defaults (an opt-out setting described as something that "won't happen anymore", "may have" turned into "did").
 - Wrong timing: something the ARTICLE says is coming, rolling out, planned or arriving soon described as available now, or an instruction viewers cannot follow yet ("open the app and tap the new tab" when the ARTICLE says the redesign is coming first to some users).
+- A date, deadline, time frame or number attached to a different event than the one the ARTICLE ties it to ("hopes to resume construction in the first quarter" when the ARTICLE says it hopes to close new financing in the first quarter and the pause may last into next year).
 - Understated certainty or scope: a hedge the ARTICLE does not use ("may have been exposed" when the ARTICLE says "exposed"), or an action limited to some users when the ARTICLE says it applies to all.
 - A missing hedge or attribution the ARTICLE uses ("may have", "reportedly", "the company says").
 - Advice or an instruction to viewers that the ARTICLE does not give ("review your portfolio before trading", "if you manage teen accounts, review safety settings"): delete it.
