@@ -104,11 +104,13 @@ def _unsupported_numbers(published: str, source: str) -> list[str]:
 
 
 def _check_text(story: dict, articles: list[dict]) -> tuple[list[str], list[str]]:
-    """(lý do REJECT, lý do HOLD) từ chữ của video: fact-check không chạy được hoặc con số bài không có -> REJECT,
-    chủ đề nhạy cảm -> HOLD (nội dung có thể đúng, cần người xem)."""
+    """(lý do REJECT, lý do HOLD) từ chữ của video: fact-check báo sai / không đọc được trả lời hoặc con số bài không có
+    -> REJECT; fact-check không gọi được (lỗi API, hết hạn mức) hoặc chủ đề nhạy cảm -> HOLD (nội dung có thể đúng, cần người xem)."""
     reject, hold = [], []
     fact_check = story.get("fact_check", "")
-    if not fact_check.startswith(("OK", "FIXED")):
+    if fact_check.startswith("UNAVAILABLE"):
+        hold.append(f"fact-check {fact_check}")
+    elif not fact_check.startswith(("OK", "FIXED")):
         reject.append(f"fact-check {fact_check or 'missing'}")
     published = "\n".join([story["title"], story["script"], *(story.get("key_facts") or []), story.get("comment", "")])
     article = _find_article(story["source_url"], articles) or {}

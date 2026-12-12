@@ -8,26 +8,24 @@ from pipeline.config import GEMINI_API_KEY
 from pipeline.script_format import build_script_prompt, clean_telegram_text
 
 
-GEMINI_ENDPOINT = (
-    "https://generativelanguage.googleapis.com/v1beta/models/"
-    "gemini-2.5-flash:generateContent"
-)
+GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 # Prompt kèm chữ thân bài + phần "suy nghĩ" của model có thể mất hơn 60s;
 # Gemini quá tải (503) thường kéo dài cả phút nên giãn thời gian thử lại (5, 10, 20, 40, 60s)
 LLM_TIMEOUT_SECONDS = 150
 LLM_MAX_RETRIES = 6
 # Giá paid tier (Standard, USD / 1M token) của gemini-3.5-flash-lite: từ 2026-12-01 Google tự chuyển request
 # gemini-2.5-flash sang model này và tính theo giá của nó (aistudio.google.com/docs/pricing, xem ngày 2026-12-07).
+# gemini-3.8-flash (fact-check): giá tới 2026-12-31, từ 2027-01-01 là $1.50 / $7.50 (xem ngày 2026-12-12).
 # Output đã gồm token "suy nghĩ". Dùng free tier thì chi phí thực là 0, con số này là chi phí nếu trả tiền.
-PRICE_INPUT_PER_M = 0.30
-PRICE_OUTPUT_PER_M = 2.50
+MODEL_PRICES = {"gemini-2.5-flash": (0.30, 2.50), "gemini-3.8-flash": (0.75, 3.75)}
 
-# Cộng dồn token của các lượt gọi thành công trong 1 lần chạy để tính chi phí/video
-usage_totals = {"calls": 0, "input": 0, "output": 0}
+# Cộng dồn token và chi phí của các lượt gọi thành công trong 1 lần chạy để tính chi phí/video
+usage_totals = {"calls": 0, "input": 0, "output": 0, "cost": 0.0}
 
 
 def usage_cost_usd() -> float:
-    return (usage_totals["input"] * PRICE_INPUT_PER_M + usage_totals["output"] * PRICE_OUTPUT_PER_M) / 1_000_000
+    return usage_totals["cost"]
 
 
 class GeminiQuotaExhausted(RuntimeError):
@@ -51,10 +49,15 @@ def _api_error_info(resp: requests.Response) -> tuple[str, float | None, bool]:
 
 
 def generate_text(
-    prompt: str, max_retries: int = LLM_MAX_RETRIES, images: list[bytes] | None = None, temperature: float = 0.55
+    prompt: str,
+    max_retries: int = LLM_MAX_RETRIES,
+    images: list[bytes] | None = None,
+    temperature: float = 0.55,
+    model: str = GEMINI_MODEL,
 ) -> str:
     """Gọi Gemini, trả về text thô; images = ảnh JPEG gửi kèm, đánh nhãn "Image 1", "Image 2"... theo thứ tự.
     temperature: 0 cho việc chấm đúng/sai (kiểm tra ảnh, fact-check) để cùng input cho cùng kết quả giữa các lần chạy.
+    model: id model Gemini, mặc định model viết script (fact-check dùng model mạnh hơn).
     Đổi sang AI khác: viết lại hàm này, giữ nguyên input/output."""
     if not GEMINI_API_KEY:
         raise ValueError("Missing GEMINI_API_KEY environment variable.")
@@ -64,16 +67,16 @@ def generate_text(
         parts.append({"text": f"Image {i}:"})
         parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(img).decode("ascii")}})
 
-    payload = {
-        "contents": [{"parts": parts}],
+    generation_config: dict = {"temperature": temperature, "maxOutputTokens": 8192}
+    if model == GEMINI_MODEL:
         # Phần "suy nghĩ" của Gemini 2.5 bị tính chung vào giới hạn output: không giới hạn thì có lúc nó
         # tiêu gần hết token và script bị cắt giữa chừng. 3 story chỉ cần ~1500 token chữ.
-        "generationConfig": {
-            "temperature": temperature,
-            "maxOutputTokens": 8192,
-            "thinkingConfig": {"thinkingBudget": 1024},
-        },
-    }
+        # Model Gemini 3.x khác dùng thinkingLevel thay cho thinkingBudget (aistudio.google.com/docs/thinking):
+        # để mức mặc định của model thay vì gửi tham số nó có thể không nhận
+        generation_config["thinkingConfig"] = {"thinkingBudget": 1024}
+    payload = {"contents": [{"parts": parts}], "generationConfig": generation_config}
+    url = GEMINI_ENDPOINT.format(model=model)
+    price_in, price_out = MODEL_PRICES.get(model, MODEL_PRICES[GEMINI_MODEL])
 
     retryable_status = {429, 500, 502, 503, 504}
     last_exc: Exception | None = None
@@ -82,7 +85,7 @@ def generate_text(
         retry_after = None
         try:
             resp = requests.post(
-                f"{GEMINI_ENDPOINT}?key={GEMINI_API_KEY}",
+                f"{url}?key={GEMINI_API_KEY}",
                 json=payload,
                 timeout=LLM_TIMEOUT_SECONDS,
             )
@@ -93,7 +96,7 @@ def generate_text(
                     raise GeminiQuotaExhausted(f"Gemini daily quota exhausted: {reason}")
             if resp.status_code in retryable_status:
                 raise requests.HTTPError(
-                    f"{resp.status_code} Server Error for url: {GEMINI_ENDPOINT}",
+                    f"{resp.status_code} Server Error for url: {url}",
                     response=resp,
                 )
             resp.raise_for_status()
@@ -105,9 +108,12 @@ def generate_text(
 
             finish = candidates[0].get("finishReason", "?")
             usage = data.get("usageMetadata") or {}
+            tokens_in = usage.get("promptTokenCount", 0)
+            tokens_out = usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0)
             usage_totals["calls"] += 1
-            usage_totals["input"] += usage.get("promptTokenCount", 0)
-            usage_totals["output"] += usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0)
+            usage_totals["input"] += tokens_in
+            usage_totals["output"] += tokens_out
+            usage_totals["cost"] += (tokens_in * price_in + tokens_out * price_out) / 1_000_000
             print(
                 f"[INFO] LLM: model={data.get('modelVersion', '?')}, finish={finish}, "
                 f"input={usage.get('promptTokenCount', 0)} tokens, "

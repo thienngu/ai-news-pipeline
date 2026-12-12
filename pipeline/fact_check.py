@@ -3,6 +3,10 @@ import re
 from pipeline.llm import generate_text
 from pipeline.script_format import HOOK_MAX_WORDS, extract_stories_info
 
+# Fact-check dùng model mạnh hơn model viết script: 3.5 Flash-Lite bỏ sót cả lỗi đã có quy tắc trong prompt
+# (11-12/12 review loại 4/7 video PASS: nguyên nhân bài không nói, tiêu đề nói quá, gắn mốc thời gian sai sự việc)
+FACT_CHECK_MODEL = "gemini-3.8-flash"
+
 REVIEW_PROMPT = """
 You are a strict fact-checker and editor for a short news video. Compare the DRAFT with the ARTICLE.
 
@@ -16,7 +20,7 @@ Fix only these problems:
 - Advice or an instruction to viewers that the ARTICLE does not give ("review your portfolio before trading", "if you manage teen accounts, review safety settings"): delete it.
 - A cause or link the ARTICLE does not state ("breached by AI" when attackers only may have used AI tools).{hook_problem}
 
-Change only the words needed to fix these problems. Do not rewrite a sentence that is already accurate, do not add sentences, and do not change style, hook or ending for any other reason. Keep the same voice, short spoken sentences, contractions, and length within 10 words of the draft, except when you delete an unsupported claim. When a claim is not in the ARTICLE, delete it (the whole sentence if needed) instead of filling the gap with a point the script already makes. The first sentence is the hook and must stay at 10 words or fewer: when it needs a fix, drop less important words to make room instead of lengthening it. Never make a sentence repeat a phrase or point that another sentence already makes. Never add facts that are not in the ARTICLE. If nothing needs fixing, return the draft unchanged.
+Change only the words needed to fix these problems. Do not rewrite a sentence that is already accurate, do not add sentences, and do not change style, hook or ending for any other reason. Keep the same voice, short spoken sentences, contractions, and length within 10 words of the draft, except when you delete an unsupported claim. When a claim is not in the ARTICLE, delete it (the whole sentence if needed) instead of filling the gap with a point the script already makes. The first sentence is the hook and must stay at 10 words or fewer: when it needs a fix, drop less important words to make room instead of lengthening it. Never make a sentence repeat a phrase or point that another sentence already makes. Never add facts that are not in the ARTICLE. The last SCRIPT sentence is a question to viewers: keep it, and fix it only when it states or implies something the ARTICLE does not. If nothing needs fixing, return the draft unchanged.
 
 Output exactly this, in plain text with no Markdown, with every line even when it is unchanged:
 VERDICT: OK or FIXED
@@ -78,10 +82,11 @@ def review_story(story: dict, articles: list[dict]) -> dict:
     # Reply sai format -> hỏi lại 1 lần; vẫn sai thì giữ bản nháp (cổng tự đăng giữ video lại)
     for attempt in (1, 2):
         try:
-            reply = generate_text(prompt, temperature=0)
+            reply = generate_text(prompt, temperature=0, model=FACT_CHECK_MODEL)
         except Exception as exc:
+            # Lỗi API / hết hạn mức: chưa kiểm tra được, không quay về model yếu hơn -> cổng giữ video chờ duyệt tay
             print(f"[WARN] Fact-check failed for {story['title']!r} ({type(exc).__name__}); keeping the draft")
-            return {**story, "fact_check": "FAILED (kept draft)"}
+            return {**story, "fact_check": f"UNAVAILABLE ({type(exc).__name__})"}
 
         verdict = re.search(r"^VERDICT:\s*(OK|FIXED)\b", reply, flags=re.MULTILINE | re.IGNORECASE)
         # Gemini đôi khi chép nguyên câu mới vào CHANGE -> cắt ngắn cho log/Telegram dễ đọc
