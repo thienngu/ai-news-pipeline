@@ -211,4 +211,7 @@ BLOCKED_STOCK_PHOTOS: set[str] = {
     "unsplash:z5k5vWGh7Nk",  # laptop mở bảng số ca COVID "Total Confirmed 5.102.573" cạnh bản đồ thế giới, lọt cả 2 bước kiểm tra ảnh, tin Chrome ngày 11/12
     "unsplash:d4Kco3u0dDI",  # người trùm mũ trước màn hình code xanh (ảnh "hacker"), hiện lúc nói Klingner tố Google thất hứa, tin Google ngày 11/12
     "pixabay:1184407",  # vận động viên thể dục dụng cụ áo đỏ, hiện lúc "The Nvidia CEO appeared" tin Jensen Huang điều trần ngày 12/12
+    "unsplash:Vef6wex_iCA",  # điện thoại hiện app chữ "Record and Edit an Interview on Your Phone", khung mở đầu tin Viking slop ngày 14/12
+    "unsplash:js1p6pSZF9E",  # điện thoại cùng app chữ "Record and Edit an Interview on Your Phone", tin Viking slop ngày 14/12
+    "unsplash:ckT1WiIC8w4",  # màn hình chữ to "DON'T QUIT." sau laptop, lọt vào tin AI tấn công mạng ngày 14/12
 }
