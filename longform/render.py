@@ -4,6 +4,7 @@ import re
 import subprocess
 
 from longform.cards import H, W, render_card
+from longform.clip_check import drop_unfit_clips
 from longform.episode import Episode
 from longform.stock_video import download_clip, search_clips
 from pipeline.subtitles import _format_ass_time, _sanitize_ass_token
@@ -16,6 +17,8 @@ TAIL_SECONDS = 0.15
 CLIP_MAX_SECONDS = 6.0
 CLIP_SKIP_SECONDS = 0.5
 MAX_CLIPS_PER_SHOT = 6
+# Số clip đầu của mỗi query gửi Gemini duyệt (1 lượt gọi/cảnh); cảnh dài nhất tập 1 cần 3 clip
+CHECK_CANDIDATES = 8
 # Mọi đoạn mã hóa cùng thông số để ghép bằng concat mà không lệch khung
 SEGMENT_X264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS)]
 SUB_MAX_WORDS = 7
@@ -63,13 +66,20 @@ def _render_clips(clips: list[tuple[str, float]], dur: float, out: str) -> None:
     _ffmpeg([*inputs, "-filter_complex", graph, "-map", "[out]", "-t", f"{dur:.3f}", "-an", *SEGMENT_X264, out])
 
 
-def _fetch_clips(queries: list[str], need: float, work_dir: str, shot_no: int) -> tuple[list[tuple[str, float]], list[dict]]:
+def _fetch_clips(
+    queries: list[str], need: float, work_dir: str, shot_no: int, narration: str, topic: str
+) -> tuple[list[tuple[str, float]], list[dict]]:
     """Tải clip theo query đầu tiên có kết quả cho tới khi đủ thời lượng; trả về (clip, thông tin clip để ghi log)."""
     for query in [q for q in queries if q]:
         files: list[tuple[str, float]] = []
         used: list[dict] = []
         total = 0.0
-        for clip in search_clips(query):
+        candidates = search_clips(query)
+        # Clip chọn đích danh bằng id= thì đã xem tận mắt, không cần Gemini duyệt
+        if not query.startswith("id="):
+            print(f"[INFO] Shot {shot_no}: checking {min(len(candidates), CHECK_CANDIDATES)} clip(s) for {query!r}")
+            candidates = drop_unfit_clips(candidates[:CHECK_CANDIDATES], narration, topic)
+        for clip in candidates:
             if total >= need or len(files) >= MAX_CLIPS_PER_SHOT:
                 break
             path = f"{work_dir}/clip_{shot_no:02d}_{len(files)}.mp4"
@@ -139,7 +149,7 @@ def render_episode(ep: Episode, work_dir: str, out_mp4: str) -> tuple[list[tuple
         seg = f"seg_{i:02d}.mp4"
         clips: list[tuple[str, float]] = []
         if shot.kind == "video":
-            clips, used = _fetch_clips([shot.args[0], ep.video_fallback], dur, work_dir, i)
+            clips, used = _fetch_clips([shot.args[0], ep.video_fallback], dur, work_dir, i, shot.text, ep.title)
             clip_log += [f"shot {i} ({c['query']}): {c['key']} {c['page']}" for c in used]
         if clips:
             _render_clips(clips, dur, f"{work_dir}/{seg}")

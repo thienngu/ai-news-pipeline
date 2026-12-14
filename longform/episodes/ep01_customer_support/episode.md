@@ -37,7 +37,7 @@ Notice the wording, though: "the equivalent work of 700 full-time agents." That'
 Salesforce went further.
 [quote: I've reduced it from 9,000 heads to about 5,000, because I need less heads. | Marc Benioff, Salesforce CEO | NBC News, Sep 2025]
 In 2025, CEO Marc Benioff said: "I've reduced it from 9,000 heads to about 5,000, because I need less heads." [S4]
-[video: artificial intelligence technology]
+[quote: we no longer need to actively backfill support engineer roles | Salesforce statement to NBC Bay Area | NBC News, Sep 2025]
 The company said that thanks to Agentforce, its AI agents, support cases had declined, and it no longer needed to actively backfill support engineer roles. [S4]
 [number: 10% | of jobs cut in Uber's customer service operations, July 2026 | Bloomberg]
 Then in July 2026, Uber cut 10 percent of jobs in its customer service operations. It was the first time Uber tied layoffs to AI. [S5]
@@ -76,7 +76,7 @@ The New York Fed found something similar. In its August 2026 business survey, 61
 About 15 percent said they hired fewer people than they would have without AI, and about 13 percent hired more. [S8]
 
 # Who's really affected
-[video: young people laptop]
+[video: young office worker]
 So where is AI showing up? Researchers at Stanford's Digital Economy Lab point to the entry level.
 Customer service representatives are one of the largest jobs in the group they rank as most exposed to AI. [S9]
 [number: 19% | below the pace of less-exposed jobs: employment of workers aged 22 to 25 in highly AI-exposed jobs | Stanford Digital Economy Lab, Aug 2026]
@@ -87,11 +87,11 @@ And it's happening mainly through fewer young people being hired, not more peopl
 The researchers stress these are descriptive patterns, not proof that AI caused them. [S9]
 
 # What the job is becoming
-[video: customer service agent]
+[video: call center agent]
 For people still in the job, AI is often a co-worker.
 [number: +15% | issues resolved per hour with an AI assistant, in a study of 5,172 support agents | Brynjolfsson, Li and Raymond, Generative AI at Work]
 A study of 5,172 customer support agents found that an AI assistant raised issues resolved per hour by 15 percent on average. [S10]
-[video: training new employee]
+[video: coworkers laptop office]
 Less experienced workers got both faster and better. The most experienced saw small gains in speed and small declines in quality. [S10]
 Customers were also more polite, and less likely to ask to speak to a manager. [S10]
 [text: AI strategists · Conversational AI designers · Automation analysts | 42% of organizations are hiring for new roles like these | Gartner survey of 321 leaders, Oct 2025]

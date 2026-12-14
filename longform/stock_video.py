@@ -12,7 +12,16 @@ BAD_CLIP_TAGS = SENSITIVE_VISUAL_TAGS | {
     "christmas", "halloween",
 }
 # Review thấy clip sai (chữ/logo trên hình, cảnh gợi ý sai nội dung) -> thêm "pixabay:<mã>" (mã in trong log/Telegram)
-BLOCKED_VIDEOS: set[str] = set()
+BLOCKED_VIDEOS: set[str] = {
+    "pixabay:170305",  # điện thoại mở trang "Introducing ChatGPT" của OpenAI, hiện lúc đọc về Agentforce của Salesforce (tập 1)
+    "pixabay:168312",  # màn hình giao diện ChatGPT, cùng chỗ trên (tập 1)
+    "pixabay:293085",  # phụ nữ tập thể dục: query "training new employee" hiểu thành tập luyện (tập 1)
+    "pixabay:148208",  # phụ nữ tập gym, cùng query trên (tập 1)
+    "pixabay:135162",  # người tập máy kéo xô trong phòng gym, cùng query trên (tập 1)
+    "pixabay:2339",  # bàn cà phê có salad, hiện lúc đọc "AI is often a co-worker" (tập 1)
+    "pixabay:32938",  # người vlog nói và ra dấu trước camera, hiện lúc đọc về nghiên cứu Stanford (tập 1)
+    "pixabay:26022",  # cô gái cầm điện thoại ngoài công viên ban đêm, hiện lúc đọc về tổng đài (tập 1)
+}
 # Khung chỉ 1080p: chọn bản nhỏ nhất vẫn rộng đủ 1920px thay vì bản 4K nặng vài chục MB
 MIN_WIDTH = 1920
 # Clip đã dùng trong lần dựng này: cảnh sau không lặp lại clip của cảnh trước
@@ -50,7 +59,15 @@ def search_clips(query: str) -> list[dict]:
             continue
         rendition = _pick_rendition(hit.get("videos") or {})
         if rendition:
-            clips.append({"key": key, "page": hit.get("pageURL", ""), "url": rendition["url"], "tags": hit.get("tags", "")})
+            clips.append(
+                {
+                    "key": key,
+                    "page": hit.get("pageURL", ""),
+                    "url": rendition["url"],
+                    "thumb": rendition.get("thumbnail", ""),
+                    "tags": hit.get("tags", ""),
+                }
+            )
     return clips
 
 
