@@ -3,6 +3,8 @@
 Cú pháp, mỗi dòng một loại:
     // ghi chú                              bỏ qua
     TITLE: / VOICE: / DESCRIPTION: / VIDEO_FALLBACK: / SOURCE:   thông tin tập (SOURCE lặp được, in vào mô tả)
+    BLOCK: pixabay:<mã> | lý do              clip stock không dùng trong tập này (lặp được); clip sai với tập này
+                                            có thể đúng với tập khác nên chặn theo tập, không chặn chung
     # Tên chương                            mở chương mới (thành chapter trong mô tả YouTube)
     [loại: a | b | c]                       mở cảnh mới, các dòng chữ sau đó là lời đọc của cảnh
     dòng chữ thường                         lời đọc; mã nguồn [S1] bị bỏ khi đọc và khi làm phụ đề
@@ -40,12 +42,14 @@ class Episode:
     video_fallback: str = ""
     shots: list[Shot] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
+    blocked: set[str] = field(default_factory=set)
 
 
 def parse_episode(path: str) -> Episode:
     meta: dict[str, str] = {}
     shots: list[Shot] = []
     sources: list[str] = []
+    blocked: set[str] = set()
     chapter = ""
     with open(path, encoding="utf-8") as f:
         lines = f.read().splitlines()
@@ -56,6 +60,8 @@ def parse_episode(path: str) -> Episode:
         key = re.match(r"^([A-Z_]+):\s*(.*)$", line)
         if key and key.group(1) == "SOURCE":
             sources.append(key.group(2).strip())
+        elif key and key.group(1) == "BLOCK":
+            blocked.add(key.group(2).split("|", 1)[0].strip())
         elif key and key.group(1) in META_KEYS:
             meta[key.group(1)] = key.group(2).strip()
         elif line.startswith("#"):
@@ -86,4 +92,5 @@ def parse_episode(path: str) -> Episode:
         video_fallback=meta.get("VIDEO_FALLBACK", ""),
         shots=shots,
         sources=sources,
+        blocked=blocked,
     )

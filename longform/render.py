@@ -67,14 +67,14 @@ def _render_clips(clips: list[tuple[str, float]], dur: float, out: str) -> None:
 
 
 def _fetch_clips(
-    queries: list[str], need: float, work_dir: str, shot_no: int, narration: str, topic: str
+    queries: list[str], need: float, work_dir: str, shot_no: int, narration: str, topic: str, blocked: set[str]
 ) -> tuple[list[tuple[str, float]], list[dict]]:
     """Tải clip theo query đầu tiên có kết quả cho tới khi đủ thời lượng; trả về (clip, thông tin clip để ghi log)."""
     for query in [q for q in queries if q]:
         files: list[tuple[str, float]] = []
         used: list[dict] = []
         total = 0.0
-        candidates = search_clips(query)
+        candidates = search_clips(query, blocked)
         # Clip chọn đích danh bằng id= thì đã xem tận mắt, không cần Gemini duyệt
         if not query.startswith("id="):
             print(f"[INFO] Shot {shot_no}: checking {min(len(candidates), CHECK_CANDIDATES)} clip(s) for {query!r}")
@@ -149,7 +149,7 @@ def render_episode(ep: Episode, work_dir: str, out_mp4: str) -> tuple[list[tuple
         seg = f"seg_{i:02d}.mp4"
         clips: list[tuple[str, float]] = []
         if shot.kind == "video":
-            clips, used = _fetch_clips([shot.args[0], ep.video_fallback], dur, work_dir, i, shot.text, ep.title)
+            clips, used = _fetch_clips([shot.args[0], ep.video_fallback], dur, work_dir, i, shot.text, ep.title, ep.blocked)
             clip_log += [f"shot {i} ({c['query']}): {c['key']} {c['page']}" for c in used]
         if clips:
             _render_clips(clips, dur, f"{work_dir}/{seg}")

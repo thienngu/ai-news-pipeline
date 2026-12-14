@@ -3,6 +3,18 @@ TITLE: AI Was Supposed to Replace Customer Service. Here's What Actually Happene
 VOICE: en-US-AndrewMultilingualNeural
 DESCRIPTION: Klarna said its AI did the work of 700 agents, then started hiring humans again. Here's what companies, surveys and research actually show about AI and customer service jobs.
 VIDEO_FALLBACK: office computer work
+// Clip stock sai với lời đọc của tập này (review lần dựng 1 và 2)
+BLOCK: pixabay:170305 | điện thoại mở trang "Introducing ChatGPT" của OpenAI, hiện lúc đọc về Agentforce của Salesforce
+BLOCK: pixabay:168312 | màn hình giao diện ChatGPT, cùng chỗ trên
+BLOCK: pixabay:293085 | phụ nữ tập thể dục: query "training new employee" hiểu thành tập luyện
+BLOCK: pixabay:148208 | phụ nữ tập gym, cùng query trên
+BLOCK: pixabay:135162 | người tập máy kéo xô trong phòng gym, cùng query trên
+BLOCK: pixabay:2339 | bàn cà phê có salad, hiện lúc đọc "AI is often a co-worker"
+BLOCK: pixabay:32938 | người vlog nói và ra dấu trước camera, hiện lúc đọc về nghiên cứu Stanford
+BLOCK: pixabay:26022 | cô gái cầm điện thoại ngoài công viên ban đêm, hiện lúc đọc về tổng đài
+BLOCK: pixabay:44509 | dòng sông giữa thành phố, ra từ query "call center agent"
+BLOCK: pixabay:34621 | phòng khám, người đeo khẩu trang và y tá, hiện lúc đọc "human agents working remotely"
+BLOCK: pixabay:39890 | hành lang có chữ cái lớn và hình giống tờ tiền 100
 
 # Intro
 [number: 700 | full-time agents' worth of work, Klarna said its AI assistant was doing | Klarna press release, Feb 2024]

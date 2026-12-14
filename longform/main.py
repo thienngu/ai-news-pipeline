@@ -64,7 +64,7 @@ def main(episode_dir: str) -> None:
     if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
         send_telegram_message(
             f"Long-form {name}: {ep.title}\n{duration / 60:.1f} min, {size_mb:.0f} MB\n{youtube}\n\n"
-            "Stock clips (add bad ones to BLOCKED_VIDEOS in longform/stock_video.py):\n" + "\n".join(clip_log)
+            f"Stock clips (block bad ones with BLOCK: lines in {path}/episode.md):\n" + "\n".join(clip_log)
         )
 
 

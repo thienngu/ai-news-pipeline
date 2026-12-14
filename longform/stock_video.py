@@ -11,21 +11,9 @@ BAD_CLIP_TAGS = SENSITIVE_VISUAL_TAGS | {
     "cartoon", "anime", "3d", "render", "rendering", "cgi", "animation", "illustration", "logo", "meme",
     "christmas", "halloween",
 }
-# Review thấy clip sai (chữ/logo trên hình, cảnh gợi ý sai nội dung) -> thêm "pixabay:<mã>" (mã in trong log/Telegram)
-BLOCKED_VIDEOS: set[str] = {
-    "pixabay:170305",  # điện thoại mở trang "Introducing ChatGPT" của OpenAI, hiện lúc đọc về Agentforce của Salesforce (tập 1)
-    "pixabay:168312",  # màn hình giao diện ChatGPT, cùng chỗ trên (tập 1)
-    "pixabay:293085",  # phụ nữ tập thể dục: query "training new employee" hiểu thành tập luyện (tập 1)
-    "pixabay:148208",  # phụ nữ tập gym, cùng query trên (tập 1)
-    "pixabay:135162",  # người tập máy kéo xô trong phòng gym, cùng query trên (tập 1)
-    "pixabay:2339",  # bàn cà phê có salad, hiện lúc đọc "AI is often a co-worker" (tập 1)
-    "pixabay:32938",  # người vlog nói và ra dấu trước camera, hiện lúc đọc về nghiên cứu Stanford (tập 1)
-    "pixabay:26022",  # cô gái cầm điện thoại ngoài công viên ban đêm, hiện lúc đọc về tổng đài (tập 1)
-    # Lọt qua bước Gemini duyệt ảnh poster (tập 1, lần dựng thứ 2)
-    "pixabay:44509",  # dòng sông giữa thành phố, ra từ query "call center agent"
-    "pixabay:34621",  # phòng khám, người đeo khẩu trang và y tá, hiện lúc đọc "human agents working remotely"
-    "pixabay:39890",  # hành lang có chữ cái lớn và hình giống tờ tiền 100
-}
+# Clip hỏng với mọi video (watermark, hình lỗi) -> thêm "pixabay:<mã>" vào đây. Clip chỉ sai với lời đọc của 1 tập
+# thì chặn bằng dòng BLOCK: trong episode.md của tập đó, vì tập khác có thể cần (cảnh gym cho tập về huấn luyện viên)
+BLOCKED_VIDEOS: set[str] = set()
 # Khung chỉ 1080p: chọn bản nhỏ nhất vẫn rộng đủ 1920px thay vì bản 4K nặng vài chục MB
 MIN_WIDTH = 1920
 # Clip đã dùng trong lần dựng này: cảnh sau không lặp lại clip của cảnh trước
@@ -37,8 +25,9 @@ def _pick_rendition(videos: dict) -> dict | None:
     return min(ok, key=lambda v: v.get("size") or 0) if ok else None
 
 
-def search_clips(query: str) -> list[dict]:
-    """Clip Pixabay cho query (hoặc "id=<mã>" để lấy đúng 1 clip), đã bỏ clip bị chặn, đã dùng, có tag nhạy cảm."""
+def search_clips(query: str, blocked: set[str] | None = None) -> list[dict]:
+    """Clip Pixabay cho query (hoặc "id=<mã>" để lấy đúng 1 clip), đã bỏ clip bị chặn (chung + blocked của tập),
+    đã dùng, có tag nhạy cảm."""
     if not PIXABAY_API_KEY:
         raise RuntimeError("Missing PIXABAY_API_KEY")
     params = {"key": PIXABAY_API_KEY}
@@ -59,7 +48,7 @@ def search_clips(query: str) -> list[dict]:
     for hit in hits:
         key = f"pixabay:{hit.get('id')}"
         tags = set(re.findall(r"[a-z0-9-]+", str(hit.get("tags") or "").lower()))
-        if key in BLOCKED_VIDEOS or key in _used or tags & BAD_CLIP_TAGS:
+        if key in BLOCKED_VIDEOS or key in (blocked or set()) or key in _used or tags & BAD_CLIP_TAGS:
             continue
         rendition = _pick_rendition(hit.get("videos") or {})
         if rendition:
