@@ -21,6 +21,10 @@ BLOCKED_VIDEOS: set[str] = {
     "pixabay:2339",  # bàn cà phê có salad, hiện lúc đọc "AI is often a co-worker" (tập 1)
     "pixabay:32938",  # người vlog nói và ra dấu trước camera, hiện lúc đọc về nghiên cứu Stanford (tập 1)
     "pixabay:26022",  # cô gái cầm điện thoại ngoài công viên ban đêm, hiện lúc đọc về tổng đài (tập 1)
+    # Lọt qua bước Gemini duyệt ảnh poster (tập 1, lần dựng thứ 2)
+    "pixabay:44509",  # dòng sông giữa thành phố, ra từ query "call center agent"
+    "pixabay:34621",  # phòng khám, người đeo khẩu trang và y tá, hiện lúc đọc "human agents working remotely"
+    "pixabay:39890",  # hành lang có chữ cái lớn và hình giống tờ tiền 100
 }
 # Khung chỉ 1080p: chọn bản nhỏ nhất vẫn rộng đủ 1920px thay vì bản 4K nặng vài chục MB
 MIN_WIDTH = 1920
