@@ -35,15 +35,37 @@ PERSON: <Full name of the one real person this story is mainly about (a CEO, law
 SOURCE: <Source URL>
 """
 
+# Tin kênh đã làm: cùng sự kiện mà khác nguồn báo thì link không trùng (14/12 bài TechCrunch về nghiên cứu Tracebit,
+# 13/12 đã làm video từ bài The Verge về đúng nghiên cứu đó)
+COVERED_RULE = """
+ALREADY COVERED: the channel already has videos about the stories below. Do not pick an article about the same event, study or announcement as any of them, even from a different outlet; a new development such as a ruling, a response or new numbers is fine.
+"""
 
-def build_script_prompt(articles: list[dict]) -> str:
-    """Prompt = phần riêng của chủ đề (topics/*.SCRIPT_BRIEF) + format cố định + danh sách bài."""
+
+def build_script_prompt(articles: list[dict], story_count: int = STORY_COUNT, covered: list[str] | None = None) -> str:
+    """Prompt = phần riêng của chủ đề (topics/*.SCRIPT_BRIEF) + format cố định + tin đã làm + danh sách bài."""
     articles_payload = json.dumps(articles, ensure_ascii=False, indent=2)
     prompt = f"{topic.SCRIPT_BRIEF.strip()}\n\n{SCRIPT_FORMAT_RULES.strip()}"
     # Dùng replace thay vì format vì brief có thể chứa dấu ngoặc nhọn
-    prompt = prompt.replace("{story_count}", str(STORY_COUNT))
+    prompt = prompt.replace("{story_count}", str(story_count))
     prompt = prompt.replace("{scene_names}", ", ".join(topic.SCENE_CATALOG))
+    if covered:
+        prompt += "\n\n" + COVERED_RULE.strip() + "".join(f"\n- {title}" for title in covered)
     return f"{prompt}\n\nArticles:\n{articles_payload}"
+
+
+def person_named(story: dict) -> str:
+    """PERSON chỉ giữ khi tiêu đề hoặc lời đọc nhắc tên người đó (đủ họ tên hoặc họ): tên chỉ có trong bài thì ảnh mặt người
+    hiện ra như thể tin nói về họ (12/12 ảnh Jensen Huang lúc đọc "polyamory and drug use", 14/12 ảnh Dario Amodei
+    trong tin khảo sát người dùng Claude)."""
+    person = story.get("person", "")
+    if not person:
+        return ""
+    text = f"{story['title']} {story['script']}"
+    if person.lower() in text.lower() or re.search(rf"\b{re.escape(person.split()[-1])}\b", text):
+        return person
+    print(f"[INFO] {story['title']!r}: {person!r} is not named in the title or script; no person photo")
+    return ""
 
 
 def clean_telegram_text(text: str) -> str:

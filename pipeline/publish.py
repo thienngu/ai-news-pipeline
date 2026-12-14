@@ -1,3 +1,4 @@
+import datetime
 import html
 import os
 import time
@@ -171,6 +172,29 @@ def upload_youtube_private(video_path: str, title: str, description: str) -> str
     video_id = _check_response(resp, "YouTube upload").json()["id"]
     print(f"[INFO] YouTube: uploaded private video {video_id} in {time.perf_counter() - t0:.1f}s")
     return video_id
+
+
+def recent_youtube_titles(days: int = 3) -> list[str]:
+    """Tiêu đề video kênh đã upload trong `days` ngày qua, kể cả private (video bị REJECT không upload nên không có)."""
+    headers = _youtube_headers()
+    resp = requests.get(f"{YOUTUBE_API}/channels", params={"part": "contentDetails", "mine": "true"}, headers=headers, timeout=30)
+    channels = _check_response(resp, "YouTube channel").json().get("items") or []
+    if not channels:
+        return []
+    uploads = channels[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    resp = requests.get(
+        f"{YOUTUBE_API}/playlistItems",
+        params={"part": "snippet", "playlistId": uploads, "maxResults": 50},
+        headers=headers,
+        timeout=30,
+    )
+    cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+    titles = []
+    for item in _check_response(resp, "YouTube uploads").json().get("items") or []:
+        snippet = item["snippet"]
+        if datetime.datetime.fromisoformat(snippet["publishedAt"].replace("Z", "+00:00")) >= cutoff:
+            titles.append(snippet["title"])
+    return titles
 
 
 def schedule_youtube_video(video_id: str, publish_at_utc: str) -> None:

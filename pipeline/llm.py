@@ -4,7 +4,7 @@ import time
 
 import requests
 
-from pipeline.config import GEMINI_API_KEY
+from pipeline.config import GEMINI_API_KEY, STORY_COUNT
 from pipeline.script_format import build_script_prompt, clean_telegram_text
 
 
@@ -150,5 +150,8 @@ def generate_text(
     raise RuntimeError("Unexpected failure in generate_text.")
 
 
-def generate_scripts_with_gemini(articles: list[dict], max_retries: int = LLM_MAX_RETRIES) -> str:
-    return clean_telegram_text(generate_text(build_script_prompt(articles), max_retries=max_retries))
+def generate_scripts_with_gemini(
+    articles: list[dict], story_count: int = STORY_COUNT, covered: list[str] | None = None, max_retries: int = LLM_MAX_RETRIES
+) -> str:
+    prompt = build_script_prompt(articles, story_count, covered)
+    return clean_telegram_text(generate_text(prompt, max_retries=max_retries))

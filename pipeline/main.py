@@ -1,9 +1,10 @@
 import time
 
-from pipeline.config import ARTICLE_URLS, RENDER_ALL_STORIES, TMP_DIR
+from pipeline.config import ARTICLE_URLS, RENDER_ALL_STORIES, STORY_COUNT, TMP_DIR
 from pipeline.fact_check import review_story
 from pipeline.llm import generate_scripts_with_gemini, usage_cost_usd, usage_totals
 from pipeline.publish import (
+    recent_youtube_titles,
     send_comment_draft,
     send_telegram_message,
     send_telegram_video,
@@ -14,12 +15,42 @@ from pipeline.publish import (
 )
 from pipeline.publish_gate import publish_gate
 from pipeline.render.video import build_short_video_hybrid
-from pipeline.script_format import extract_stories_info, format_stories
-from pipeline.sources import fetch_articles
+from pipeline.script_format import extract_stories_info, format_stories, person_named
+from pipeline.sources import _norm_link, fetch_articles
 from pipeline.subtitles import create_srt_from_script
 from pipeline.tts import generate_mp3
 from pipeline.utils import _safe_remove, get_audio_duration
 from topics import TOPIC_NAME
+
+
+def _recent_titles() -> list[str]:
+    """Tiêu đề video đã upload 3 ngày qua để Gemini bỏ bài cùng sự kiện; lỗi (token hết hạn...) thì chạy như cũ."""
+    try:
+        titles = recent_youtube_titles(days=3)
+    except Exception as exc:
+        print(f"[WARN] Could not list recent YouTube uploads ({exc}); not avoiding covered stories")
+        return []
+    print(f"[INFO] YouTube: {len(titles)} video(s) uploaded in the last 3 days: {titles}")
+    return titles
+
+
+def _top_up_stories(stories: list[dict], articles: list[dict], covered: list[str]) -> list[dict]:
+    """Gemini đôi khi viết thiếu tin (11/12 2/5, 14/12 4/5): hỏi thêm 1 lần từ các bài chưa dùng, tránh cả tin vừa viết.
+    Lỗi thì giữ số tin đang có."""
+    missing = STORY_COUNT - len(stories)
+    used = {_norm_link(st["source_url"]) for st in stories}
+    unused = [a for a in articles if _norm_link(a["link"]) not in used]
+    if missing <= 0 or not unused:
+        return []
+    print(f"[INFO] Gemini wrote {len(stories)}/{STORY_COUNT} stories; asking for {missing} more from {len(unused)} unused article(s)")
+    try:
+        text = generate_scripts_with_gemini(unused, story_count=missing, covered=covered + [st["title"] for st in stories])
+    except Exception as exc:
+        print(f"[WARN] Top-up failed ({type(exc).__name__}); keeping {len(stories)} stories")
+        return []
+    extra = [st for st in extract_stories_info(text, articles) if _norm_link(st["source_url"]) not in used][:missing]
+    print(f"[INFO] Top-up added {len(extra)} story(ies): {[st['title'] for st in extra]}")
+    return extra
 
 
 def main() -> None:
@@ -29,8 +60,11 @@ def main() -> None:
     if not articles:
         raise RuntimeError("No AI articles fetched from RSS feeds.")
 
+    # Chạy lại bài chỉ định thì không tránh tin đã làm: chính các bài đó thường vừa được upload
+    covered = _recent_titles() if youtube_enabled() and not ARTICLE_URLS else []
+
     t0 = time.perf_counter()
-    scripts_text = generate_scripts_with_gemini(articles)
+    scripts_text = generate_scripts_with_gemini(articles, covered=covered)
     print(f"[INFO] LLM: script text received ({len(scripts_text)} chars) in {time.perf_counter() - t0:.1f}s")
 
     stories = extract_stories_info(scripts_text, articles)
@@ -39,6 +73,8 @@ def main() -> None:
         print("[WARN] Could not parse structured stories from Gemini output; skipping video rendering.")
         return
     print(f"[INFO] Parsed {len(stories)} stories: {[st['title'] for st in stories]}")
+    if RENDER_ALL_STORIES:
+        stories += _top_up_stories(stories, articles, covered)
 
     targets = stories if RENDER_ALL_STORIES else stories[:1]
     # LLM đọc lại từng story so với bài gốc trước khi làm video; Telegram nhận bản đã kiểm tra
@@ -72,7 +108,7 @@ def main() -> None:
                 spoken_script=st["script"],
                 word_timings=word_timings,
                 key_facts=st.get("key_facts"),
-                person=st.get("person", ""),
+                person=person_named(st),
             )
             # Ghi giọng vào caption Telegram để biết video đăng lên thuộc nhóm thử nghiệm giọng nào
             caption = f"{st['title']}\n{st['source_url']}\nVoice: {voice}"

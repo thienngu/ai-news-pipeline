@@ -18,6 +18,13 @@ _SUFFIXES = {"k": 10**3, "m": 10**6, "mn": 10**6, "b": 10**9, "bn": 10**9, "t": 
 # Bậc số nói không kèm số: "billions in smuggled chips", "a multi-billion deal"
 _BARE_SCALES = {**{f"{w}s": v for w, v in _MULTIPLIERS.items()}, **{w: v for w, v in _MULTIPLIERS.items() if w != "hundred"}}
 _TOKEN = re.compile(r"\d[\d,]*(?:\.\d+)?[a-z]*|[a-z]+")
+# Từ làm tròn đứng trước con số -> bài gốc được có số trong khoảng (tỉ lệ so với số video nói): "nearly 500,000" khi bài ghi
+# 490,074 là đúng (14/12 tin Anthropic bị REJECT vì so khớp tuyệt đối). Lệch tối đa 5%, theo đúng chiều của từ
+_APPROX_BOUNDS = {
+    **dict.fromkeys(("nearly", "almost", "just under"), (0.95, 1.0)),
+    **dict.fromkeys(("over", "more than", "just over"), (1.0, 1.05)),
+    **dict.fromkeys(("about", "around", "roughly", "approximately"), (0.95, 1.05)),
+}
 
 # Tin về tội phạm, bạo lực, cái chết hay đời tư người thật: nói sai là rủi ro pháp lý, luôn chờ duyệt tay.
 # Không gồm kiện tụng / cáo buộc / fraud: tin công nghệ thường có (kiện bản quyền, startup chống gian lận, "critics accused"),
@@ -29,9 +36,9 @@ SENSITIVE_PATTERN = re.compile(
 )
 
 
-def _number_mentions(text: str) -> list[tuple[str, float, bool]]:
+def _number_mentions(text: str) -> list[tuple[str, float, bool, tuple[float, float]]]:
     """Các con số trong text, viết bằng số hay bằng chữ ("eighteen million", "two point five billion"):
-    (cụm chữ gốc, giá trị, True nếu là bậc số không kèm số như "billions")."""
+    (cụm chữ gốc, giá trị, True nếu là bậc số không kèm số như "billions", khoảng làm tròn theo từ đứng trước)."""
     # "a billion-dollar market" nói quy mô, không phải con số: tính như "billions"
     text = re.sub(r"\b(?:an?\s+)?(?:multi-?)?(hundred|thousand|million|billion|trillion)-dollar", r"\1s dollar", text, flags=re.IGNORECASE)
     tokens = _TOKEN.findall(text.lower().replace("-", " "))
@@ -39,6 +46,8 @@ def _number_mentions(text: str) -> list[tuple[str, float, bool]]:
     i = 0
     while i < len(tokens):
         tok = tokens[i]
+        before = tokens[max(0, i - 2):i]
+        bounds = _APPROX_BOUNDS.get(" ".join(before)) or _APPROX_BOUNDS.get(" ".join(before[-1:]), (1.0, 1.0))
         digits = re.fullmatch(r"(\d[\d,]*(?:\.\d+)?)([a-z]*)", tok)
         if digits:
             value = float(digits.group(1).replace(",", ""))
@@ -48,12 +57,16 @@ def _number_mentions(text: str) -> list[tuple[str, float, bool]]:
             elif j < len(tokens) and tokens[j] in _MULTIPLIERS:
                 value *= _MULTIPLIERS[tokens[j]]
                 j += 1
-            mentions.append((" ".join(tokens[i:j]), value, False))
+            mentions.append((" ".join(tokens[i:j]), value, False, bounds))
             i = j
             continue
-        if tok in _WORD_VALUES or (tok in ("a", "an") and i + 1 < len(tokens) and tokens[i + 1] in _MULTIPLIERS):
+        # "half a million": thiếu nhánh này thì đọc thành "a million" (14/12 tin Anthropic)
+        half = tok == "half" and tokens[i + 1:i + 2] in (["a"], ["an"]) and i + 2 < len(tokens) and tokens[i + 2] in _MULTIPLIERS
+        if tok in _WORD_VALUES or half or (tok in ("a", "an") and i + 1 < len(tokens) and tokens[i + 1] in _MULTIPLIERS):
             j, total, current = i, 0.0, 0.0
-            if tok in ("a", "an"):
+            if half:
+                current, j = 0.5, i + 2
+            elif tok in ("a", "an"):
                 current, j = 1.0, i + 1
             while j < len(tokens):
                 w = tokens[j]
@@ -78,11 +91,11 @@ def _number_mentions(text: str) -> list[tuple[str, float, bool]]:
             label = " ".join(tokens[i:j])
             # "one" đứng riêng thường không phải con số ("one of the", "no one")
             if label != "one":
-                mentions.append((label, total + current, False))
+                mentions.append((label, total + current, False, bounds))
             i = j
             continue
         if tok in _BARE_SCALES:
-            mentions.append((tok, _BARE_SCALES[tok], True))
+            mentions.append((tok, _BARE_SCALES[tok], True, bounds))
         i += 1
     return mentions
 
@@ -90,14 +103,14 @@ def _number_mentions(text: str) -> list[tuple[str, float, bool]]:
 def _unsupported_numbers(published: str, source: str) -> list[str]:
     """Con số video nói mà bài gốc không có (ngày 09/12 hook nói "billions" và "three men", bài không có cả hai)."""
     source_mentions = _number_mentions(source)
-    values = [v for _, v, bare in source_mentions if not bare]
-    bare_scales = {v for _, v, bare in source_mentions if bare}
+    values = [v for _, v, bare, _ in source_mentions if not bare]
+    bare_scales = {v for _, v, bare, _ in source_mentions if bare}
     unsupported = []
-    for label, value, bare in _number_mentions(published):
+    for label, value, bare, (low, high) in _number_mentions(published):
         if bare:
             ok = value in bare_scales or any(value <= x < value * 1000 for x in values)
         else:
-            ok = any(math.isclose(value, x) for x in values)
+            ok = any(math.isclose(value, x) or low * value <= x <= high * value for x in values)
         if not ok and label not in unsupported:
             unsupported.append(label)
     return unsupported
