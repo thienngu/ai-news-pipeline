@@ -1,0 +1,58 @@
+name: Long-form Video
+
+on:
+  # Chạy tay: Actions -> Long-form Video -> Run workflow, nhập tên thư mục tập trong longform/episodes
+  workflow_dispatch:
+    inputs:
+      episode:
+        description: "Thư mục tập trong longform/episodes"
+        type: string
+        default: "ep01_customer_support"
+      upload:
+        description: "Upload private lên YouTube (bỏ chọn khi chỉ muốn tải file mp4 ở mục Artifacts)"
+        type: boolean
+        default: true
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install system dependencies
+        timeout-minutes: 5
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install Python dependencies
+        timeout-minutes: 5
+        run: pip install --upgrade pip && pip install requests edge-tts pillow
+
+      - name: Render long-form video
+        env:
+          # Tên tập qua env thay vì chèn thẳng vào lệnh shell
+          EPISODE: ${{ inputs.episode }}
+          LONGFORM_UPLOAD: ${{ inputs.upload }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          PYTHONUNBUFFERED: "1"
+        run: python -m longform.main "longform/episodes/$EPISODE"
+
+      - name: Keep the mp4 as an artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: longform-${{ inputs.episode }}
+          path: out/longform/*.mp4
+          retention-days: 3
+          if-no-files-found: ignore
