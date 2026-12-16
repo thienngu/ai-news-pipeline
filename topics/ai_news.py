@@ -214,4 +214,9 @@ BLOCKED_STOCK_PHOTOS: set[str] = {
     "unsplash:Vef6wex_iCA",  # điện thoại hiện app chữ "Record and Edit an Interview on Your Phone", khung mở đầu tin Viking slop ngày 14/12
     "unsplash:js1p6pSZF9E",  # điện thoại cùng app chữ "Record and Edit an Interview on Your Phone", tin Viking slop ngày 14/12
     "unsplash:ckT1WiIC8w4",  # màn hình chữ to "DON'T QUIT." sau laptop, lọt vào tin AI tấn công mạng ngày 14/12
+    "unsplash:mUMYtgvULpE",  # màn hình Adobe Lightroom (Library | Develop, biểu đồ histogram), cuối tin virus nhắm coding agent ngày 16/12
+    "unsplash:LqYK8bgqCF4",  # MacBook đỏ logo Apple chiếm cả khung, khung mở đầu tin virus nhắm coding agent ngày 16/12
+    "unsplash:HA9rKjZcttw",  # 3 iMac logo Apple trên bàn, hiện lúc "brought on extra agents" tin Anthropic ngày 16/12
+    "unsplash:szv8Op5Z1uw",  # laptop màn hình chữ mẫu "Mockup.", khung mở đầu tin NYT - Google ngày 16/12
+    "unsplash:SrgMu4Fvk7E",  # iPhone hiện tin nhắn "She's late again. Are you still...", tin NYT - Google ngày 16/12
 }
