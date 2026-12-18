@@ -4,7 +4,7 @@ from pipeline.config import ARTICLE_URLS, RENDER_ALL_STORIES, STORY_COUNT, TMP_D
 from pipeline.fact_check import review_story
 from pipeline.llm import generate_scripts_with_gemini, usage_cost_usd, usage_totals
 from pipeline.publish import (
-    recent_youtube_titles,
+    recent_youtube_uploads,
     send_comment_draft,
     send_telegram_message,
     send_telegram_video,
@@ -23,15 +23,19 @@ from pipeline.utils import _safe_remove, get_audio_duration
 from topics import TOPIC_NAME
 
 
-def _recent_titles() -> list[str]:
-    """Tiêu đề video đã upload 3 ngày qua để Gemini bỏ bài cùng sự kiện; lỗi (token hết hạn...) thì chạy như cũ."""
+def _recent_uploads() -> list[dict]:
+    """Video đã upload 3 ngày qua để bỏ bài cùng sự kiện; lỗi (token hết hạn...) thì chạy như cũ."""
     try:
-        titles = recent_youtube_titles(days=3)
+        uploads = recent_youtube_uploads(days=3)
     except Exception as exc:
         print(f"[WARN] Could not list recent YouTube uploads ({exc}); not avoiding covered stories")
         return []
-    print(f"[INFO] YouTube: {len(titles)} video(s) uploaded in the last 3 days: {titles}")
-    return titles
+    with_source = sum(1 for u in uploads if u["source_url"])
+    print(
+        f"[INFO] YouTube: {len(uploads)} video(s) uploaded in the last 3 days ({with_source} with a source link): "
+        f"{[u['title'] for u in uploads]}"
+    )
+    return uploads
 
 
 def _top_up_stories(stories: list[dict], articles: list[dict], covered: list[str]) -> list[dict]:
@@ -61,7 +65,16 @@ def main() -> None:
         raise RuntimeError("No AI articles fetched from RSS feeds.")
 
     # Chạy lại bài chỉ định thì không tránh tin đã làm: chính các bài đó thường vừa được upload
-    covered = _recent_titles() if youtube_enabled() and not ARTICLE_URLS else []
+    recent = _recent_uploads() if youtube_enabled() and not ARTICLE_URLS else []
+    covered = [u["title"] for u in recent]
+    # Chỉ dặn Gemini thì vẫn bị chọn lại bài đã đăng (18/12 tin Grok): bỏ hẳn bài trùng link nguồn trước khi gửi Gemini
+    done_links = {_norm_link(u["source_url"]) for u in recent if u["source_url"]}
+    skipped = [a["title"] for a in articles if _norm_link(a["link"]) in done_links]
+    if skipped:
+        articles = [a for a in articles if _norm_link(a["link"]) not in done_links]
+        print(f"[INFO] Skipping {len(skipped)} article(s) already uploaded: {skipped}")
+        if not articles:
+            raise RuntimeError("Every fetched article was already uploaded in the last 3 days.")
 
     t0 = time.perf_counter()
     scripts_text = generate_scripts_with_gemini(articles, covered=covered)
@@ -129,10 +142,15 @@ def main() -> None:
                     caption += "\nYouTube: upload failed, post manually"
             # Để cuối vì caption bị cắt ở 1024 ký tự, không làm mất dòng mã video phía trên
             caption += f"\nAuto-publish: {gate}"
-            send_telegram_video(mp4_path, caption=caption)
-            if st.get("comment"):
-                send_comment_draft(st["comment"])
-            send_youtube_post_draft(st["title"], st["source_url"], photo_credits)
+            # Telegram lỗi mạng (18/12 timeout lúc gửi video) thì bỏ qua để các tin sau vẫn chạy; video đã lên YouTube nếu không REJECT.
+            # Chỉ in tên lỗi: chữ lỗi của requests có URL chứa bot token
+            try:
+                send_telegram_video(mp4_path, caption=caption)
+                if st.get("comment"):
+                    send_comment_draft(st["comment"])
+                send_youtube_post_draft(st["title"], st["source_url"], photo_credits)
+            except Exception as exc:
+                print(f"[WARN] Telegram send failed for {st['title']!r} ({type(exc).__name__}); continuing")
             print(f"[INFO] Story {idx}/{len(targets)} done in {time.perf_counter() - t_story:.1f}s")
         finally:
             for p in (mp3_path, srt_path, mp4_path):
